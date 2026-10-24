@@ -8,6 +8,7 @@ import { button, sendTextDocument } from '../lib/telegram';
 import { db, must } from '../lib/db';
 import { getUser } from './users';
 import { notifyUser } from './notify';
+import { copyButtonRows, etaMinutes, etaText } from './customer';
 
 const MAX_INLINE_CHARS = 3000;
 
@@ -45,6 +46,8 @@ export async function sendDeliveryMessage(app: AppCtx, order: OrderRow): Promise
   }, em);
 
   const keyboard = [];
+  // one copy button per field (email / password / code) under short deliveries
+  if (order.delivery.length && !tooLong) keyboard.push(...copyButtonRows(s, lang, order.delivery));
   if (order.delivery.length && s.features.download_txt && !tooLong) {
     keyboard.push([button({ text: t(s, lang, 'btn_download_txt'), emoji: 'download', data: `txt:${order.id}`, style: 'primary' }, em)]);
   }
@@ -80,6 +83,8 @@ export async function sendOrderStatusMessage(app: AppCtx, order: OrderRow, key: 
   const [s, user] = await Promise.all([getSettings(env), getUser(env, order.user_id)]);
   if (!user) return;
   const em = await getEmojiResolver(env, s);
+  // orders waiting at a provider / for a manual delivery: the usual time to arrive
+  const eta = key === 'order_awaiting_provider' || key === 'order_manual_pending' ? await etaMinutes(env, order).catch(() => null) : null;
   const html = t(s, user.lang, key, {
     code: order.code,
     product: order.product_name,
@@ -87,6 +92,6 @@ export async function sendOrderStatusMessage(app: AppCtx, order: OrderRow, key: 
     total: fmtUsd(order.total),
     amount: fmtUsd((vars.amount as number) ?? order.refunded_amount),
     ...vars,
-  }, em);
+  }, em) + (eta ? `\n\n${t(s, user.lang, 'order_eta_line', { eta: etaText(user.lang, eta) }, em)}` : '');
   await notifyUser(env, user.id, html, [[button({ text: t(s, user.lang, 'btn_home'), emoji: 'home', data: 'home' }, em)]]);
 }

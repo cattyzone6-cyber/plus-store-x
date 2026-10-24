@@ -1,16 +1,20 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { getSettings } from '../../lib/settings';
-import { adminAuth } from './auth';
+import { adminAuth, clearFactorCache } from './auth';
 import type { AdminEnv } from './util';
 import { dashboardRoutes } from './dashboard';
 import { providerRoutes } from './providers';
 import { catalogRoutes } from './catalog';
+import { bundleRoutes } from './bundles';
 import { orderRoutes } from './orders';
 import { userRoutes } from './users';
 import { marketingRoutes } from './marketing';
 import { configRoutes, emojiPreview } from './config';
 import { profitRoutes } from './profit';
+import { salesRoutes } from './sales';
+import { ownerRoutes } from './owner';
+import { libraryRoutes } from './library';
 
 export const adminApi = new Hono<AdminEnv>();
 
@@ -41,11 +45,20 @@ adminApi.get('/emojis/preview/:id', (c) => emojiPreview(c.env, c.req.param('id')
 adminApi.use('*', adminAuth);
 
 adminApi.get('/me', (c) => c.json({ ok: true, admin: c.get('admin') }));
+// the panel calls this after adding / removing an authenticator (exempt from the 2FA check in adminAuth)
+adminApi.post('/me/mfa-changed', (c) => {
+  clearFactorCache(c.get('admin').user_id);
+  return c.json({ ok: true });
+});
 
 adminApi.route('/', dashboardRoutes);
 adminApi.route('/', profitRoutes);
+adminApi.route('/', salesRoutes);
+adminApi.route('/', ownerRoutes);
+adminApi.route('/', libraryRoutes);
 adminApi.route('/', providerRoutes);
 adminApi.route('/', catalogRoutes);
+adminApi.route('/', bundleRoutes);
 adminApi.route('/', orderRoutes);
 adminApi.route('/', userRoutes);
 adminApi.route('/', marketingRoutes);

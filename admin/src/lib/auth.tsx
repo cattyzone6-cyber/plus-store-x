@@ -8,6 +8,8 @@ export interface Admin {
   role: 'owner' | 'support';
   telegram_id: number | null;
   display_name: string | null;
+  /** support only; null = role defaults */
+  permissions?: Record<string, boolean> | null;
 }
 
 interface AuthState {

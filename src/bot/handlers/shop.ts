@@ -7,9 +7,18 @@ import { fmtUsd } from '../../lib/money';
 import { hasStockAlert, setAlertsOptIn, toggleStockAlert } from '../../services/alerts';
 import { plain } from '../context';
 import { customEmojiHtml } from '../../lib/emoji';
+import { bundleRows, bundlesShopButton, favoriteRow } from './bundles';
+import { bestSellersButton, flashLine, ratingLine } from './sales';
+
+/** "⭐ 4.8 (23 ratings)" under a product group's description (blank line after), or ''. */
+async function groupRatingLine(ctx: BotContext, groupId: string): Promise<string> {
+  const line = await ratingLine(ctx, null, groupId);
+  return line ? `${line}\n\n` : '';
+}
 import { escapeHtml, raw } from '../../lib/i18n';
 import { button, grid, type InlineButton, type InlineKeyboard } from '../../lib/telegram';
 import type { CategoryRow, ProductGroupRow, ProductRow } from '../../types';
+import { trackProductEvent } from '../../services/insights';
 
 export function productEmojiHtml(ctx: BotContext, p: Pick<ProductRow, 'custom_emoji_id' | 'emoji'>): string {
   return customEmojiHtml(ctx.st.em.premium, p.custom_emoji_id, p.emoji || ctx.st.em.char('product'));
@@ -47,7 +56,13 @@ export async function showShop(ctx: BotContext, parentId: string | null = null):
   );
   if (uncategorized > 0) buttons.push(button({ text: tr(ctx, 'btn_other_products'), emoji: 'product', style: 'default', data: cb('c', UNCATEGORIZED) }, em));
   const kb = grid(buttons, s.bot.category_columns);
-  if (!parent) kb.push([searchButton(ctx)]);
+  if (!parent) {
+    const best = bestSellersButton(ctx);
+    if (best) kb.unshift([best]);
+    const bundles = await bundlesShopButton(ctx);
+    if (bundles) kb.push([bundles]);
+    kb.push([searchButton(ctx)]);
+  }
   kb.push(parent ? backHomeRow(ctx, parent.parent_id ? cb('sc', parent.parent_id) : 'shop') : homeRow(ctx));
   const title = parent ? `${categoryEmojiHtml(ctx, parent)} <b>${escapeHtml(loc(parent, 'name', lang))}</b>\n\n${tr(ctx, 'shop_choose')}` : tr(ctx, 'shop_title');
   await show(ctx, title, kb);
@@ -157,7 +172,7 @@ export async function showGroup(ctx: BotContext, groupId: string): Promise<void>
     emoji: raw(groupEmojiHtml(ctx, group)),
     name: loc(group, 'name', lang),
     description: raw(desc ? `<blockquote expandable>${escapeHtml(desc)}</blockquote>\n` : ''),
-    sale: raw(reduced ? `${tr(ctx, 'category_sale_line', { n: reduced, count: g.packs.length })}\n\n` : ''),
+    sale: raw(`${reduced ? `${tr(ctx, 'category_sale_line', { n: reduced, count: g.packs.length })}\n\n` : ''}${await groupRatingLine(ctx, group.id)}`),
     count: g.packs.length,
   }) + await ownerGroupBlock(ctx, g);
   await show(ctx, html, kb, { imageUrl: group.image_url });
@@ -180,6 +195,7 @@ export async function showCategory(ctx: BotContext, categoryId: string): Promise
   }
   for (const g of groups) kb.push([groupButton(ctx, g)]);
   for (const v of products) kb.push([productButton(ctx, v)]);
+  kb.push(...await bundleRows(ctx, cat.id)); // bundles of this category
   const entries = groups.length + products.length;
   kb.push(backHomeRow(ctx, cat.parent_id ? cb('c', cat.parent_id) : 'shop'));
 
@@ -228,7 +244,7 @@ export function priceLineHtml(ctx: BotContext, v: ProductView): string {
   let html = priceHtml(p.unitPrice, p.originalUnitPrice);
   const pct = discountPercent(p.unitPrice, p.originalUnitPrice);
   if (pct > 0) {
-    const label = p.userDiscountPercent > 0 ? tr(ctx, 'label_special') : tr(ctx, 'label_sale');
+    const label = p.reseller ? tr(ctx, 'label_reseller') : p.userDiscountPercent > 0 ? tr(ctx, 'label_special') : tr(ctx, 'label_sale');
     html += tr(ctx, 'discount_label', { label, p: pct });
   }
   return html;
@@ -245,6 +261,10 @@ export async function showProduct(ctx: BotContext, productId: string): Promise<v
   }
   const { product } = v;
   const lines: string[] = [tr(ctx, 'product_price_line', { price: raw(priceLineHtml(ctx, v)) })];
+  const flash = flashLine(ctx, v);
+  if (flash) lines.push(flash);
+  const rating = await ratingLine(ctx, product.id, null);
+  if (rating) lines.push(rating);
   const duration = loc(product, 'duration', lang);
   if (duration) lines.push(tr(ctx, 'product_duration_line', { duration }));
   lines.push(tr(ctx, 'product_warranty_line', { warranty: warrantyText(ctx, product.warranty_days) }));
@@ -252,6 +272,7 @@ export async function showProduct(ctx: BotContext, productId: string): Promise<v
   lines.push(tr(ctx, 'product_type_line', { type: deliveryTypeText(ctx, v) }));
   if (product.sold_count > 0) lines.push(tr(ctx, 'product_sold_line', { n: product.sold_count }));
   lines.push(...await ownerPackLines(ctx, v));
+  ctx.st.app.waitUntil(trackProductEvent(env, product.id, 'view')); // funnel
 
   const desc = loc(product, 'description', lang);
   const manual = product.fulfillment === 'manual' || v.pricing.route[0]?.source.kind === 'manual';
@@ -269,6 +290,7 @@ export async function showProduct(ctx: BotContext, productId: string): Promise<v
     const on = await hasStockAlert(env, user.id, product.id);
     kb.push([btn(ctx, on ? 'btn_notify_on' : 'btn_notify_me', cb('na', product.id), 'bell', on ? 'success' : 'primary')]);
   }
+  kb.push(await favoriteRow(ctx, product.id));
   kb.push(backHomeRow(ctx, product.group_id ? cb('g', product.group_id) : product.category_id ? cb('c', product.category_id) : 'shop'));
   await show(ctx, html, kb, { imageUrl: product.image_url });
 }

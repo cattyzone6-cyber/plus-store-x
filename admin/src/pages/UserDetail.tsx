@@ -7,6 +7,7 @@ import { useTx } from '../lib/i18n';
 import { usd, dt, label, ORDER_STATUS_TONE, DEPOSIT_STATUS_TONE } from '../lib/format';
 import { ActionBar, Badge, Button, Card, Dialog, ErrorBox, Field, Input, Loading, NumberInput, PageHeader, Stat, Switch, Table, Tabs, Textarea } from '../components/ui';
 import type { User } from './Users';
+import { TagEditor } from '../components/UserTags';
 
 interface Detail {
   user: User;
@@ -76,8 +77,23 @@ export default function UserDetail() {
             <Field label={tx('Discount %', 'الخصم %')} className="flex-1" hint={tx('Applied to every pack (max with discount levels)', 'يُطبّق على كل الباقات (الأعلى بينه وبين مستويات الخصم)')}><NumberInput dir="ltr" value={discount ?? u.discount_percent} onChange={setDiscount} disabled={!owner} /></Field>
             {owner && <Button variant="primary" disabled={discount == null} onClick={() => void patch({ discount_percent: discount ?? 0 }).then(() => setDiscount(null))}>{tx('Save', 'حفظ')}</Button>}
           </div>
+          {owner && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-800 p-3">
+              <div className="text-sm">
+                <div className="font-medium">🏷 {tx('Reseller', 'موزّع')} {(u as { is_reseller?: boolean }).is_reseller && <Badge tone="gold">{tx('on', 'مفعّل')}</Badge>}</div>
+                <div className="text-ink-400">{tx('Pays the reseller margin from Settings → Pricing instead of the normal price', 'يدفع هامش الموزّعين من الإعدادات ← التسعير بدلاً من السعر العادي')}</div>
+              </div>
+              <Button size="sm" variant={(u as { is_reseller?: boolean }).is_reseller ? 'danger' : 'success'} loading={busy === 'patch'}
+                onClick={() => void patch({ is_reseller: !(u as { is_reseller?: boolean }).is_reseller }, (u as { is_reseller?: boolean }).is_reseller ? tx('Normal prices again', 'عاد للأسعار العادية') : tx('Now a reseller', 'أصبح موزّعاً'))}>
+                {(u as { is_reseller?: boolean }).is_reseller ? tx('Turn off', 'إيقاف') : tx('Make reseller', 'جعله موزّعاً')}
+              </Button>
+            </div>
+          )}
           {d.referrer && <p className="mt-3 text-sm text-ink-400">{tx('Referred by', 'أحاله')} <Link className="text-gold" to={`/users/${d.referrer.id}`}>{d.referrer.first_name ?? d.referrer.id}</Link></p>}
           {u.ban_reason && <p className="mt-2 text-sm text-red-300">{tx('Ban reason:', 'سبب الحظر:')} {u.ban_reason}</p>}
+        </Card>
+        <Card title={tx('Tags', 'الوسوم')}>
+          <TagEditor tags={u.tags ?? []} busy={busy === 'patch'} onSave={(tags) => patch({ tags }, tx('Tags saved', 'حُفظت الوسوم'))} />
         </Card>
         <Card title={tx('Admin note', 'ملاحظة الإدارة')} actions={note !== null && <Button size="sm" variant="primary" onClick={() => void patch({ note: note || null }).then(() => setNote(null))}>{tx('Save', 'حفظ')}</Button>}>
           <Textarea value={note ?? u.note ?? ''} onChange={(e) => setNote(e.target.value)} />

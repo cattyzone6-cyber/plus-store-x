@@ -1,6 +1,8 @@
 import type { MiddlewareHandler } from 'hono';
+import type { Env } from '../../env';
 import type { AdminRow } from '../../types';
 import { db, must } from '../../lib/db';
+import { getSettings } from '../../lib/settings';
 import type { AdminEnv } from './util';
 
 // Per-isolate cache: token → admin row (60s) so every request does not hit Supabase Auth.
@@ -39,6 +41,14 @@ export const adminAuth: MiddlewareHandler<AdminEnv> = async (c, next) => {
     }
   }
   if (!entry.admin) return c.json({ ok: false, error: 'This account is not an admin' }, 403);
+  // optional two-factor sign-in (Settings → System): admins with an authenticator need an aal2 session.
+  // POST /me/mfa-changed only clears this admin's cached factor state, so it may run before the check
+  // (right after removing an authenticator the cache still says "has one").
+  if (!new URL(c.req.url).pathname.endsWith('/me/mfa-changed')) {
+    const mfa = await needsSecondFactor(c.env, token, entry.admin.user_id);
+    if (mfa === 'required') return c.json({ ok: false, error: 'MFA_REQUIRED' }, 403);
+    if (mfa === 'unavailable') return c.json({ ok: false, error: 'MFA_CHECK_UNAVAILABLE' }, 503);
+  }
   c.set('admin', entry.admin);
   await next();
 };
@@ -46,4 +56,43 @@ export const adminAuth: MiddlewareHandler<AdminEnv> = async (c, next) => {
 /** Drop cached sessions (after role changes). */
 export function clearAuthCache(): void {
   cache.clear();
+  factorCache.clear();
+}
+
+// user id → has a verified authenticator (5 min)
+const factorCache = new Map<string, { at: number; has: boolean }>();
+const FACTOR_TTL = 5 * 60_000;
+
+/** The session's assurance level from the Supabase JWT ("aal1" after a password, "aal2" after the code). */
+export function tokenAal(token: string): string | null {
+  try {
+    const part = token.split('.')[1];
+    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=')));
+    return typeof json.aal === 'string' ? json.aal : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 'required' = this admin has a verified authenticator but the session is password-only.
+ * 'unavailable' = the factor list could not be read while 2FA is required (fail closed).
+ * Admins who never enrolled an authenticator are not forced (see the System page note).
+ */
+async function needsSecondFactor(env: Env, token: string, userId: string): Promise<'ok' | 'required' | 'unavailable'> {
+  if (!(await getSettings(env)).system.require_2fa) return 'ok';
+  if (tokenAal(token) === 'aal2') return 'ok';
+  let f = factorCache.get(userId);
+  if (!f || Date.now() - f.at > FACTOR_TTL) {
+    const { data, error } = await db(env).auth.admin.mfa.listFactors({ userId });
+    if (error) return 'unavailable';
+    f = { at: Date.now(), has: (data?.factors ?? []).some((x) => x.status === 'verified') };
+    factorCache.set(userId, f);
+  }
+  return f.has ? 'required' : 'ok';
+}
+
+/** Forget a user's cached factor state (after enrolling / removing an authenticator). */
+export function clearFactorCache(userId: string): void {
+  factorCache.delete(userId);
 }

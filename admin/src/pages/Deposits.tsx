@@ -47,6 +47,8 @@ function ReviewDialog({ d, onClose }: { d: Deposit; onClose: () => void }) {
       <div className="grid gap-4 md:grid-cols-2">
         <div>{d.proof_file_id ? <Proof id={d.id} /> : <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-ink-700 text-sm text-ink-400"><ImageIcon className="me-2 h-4 w-4" /> {tx('No screenshot', 'لا توجد صورة')}</div>}</div>
         <div className="space-y-2 text-sm">
+          {!!d.meta?.duplicate_of && <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-2 font-semibold text-red-200">⚠️ {tx('Duplicate proof — already used by', 'إثبات مكرر — استُخدم سابقاً في')} <span dir="ltr">{String(d.meta.duplicate_of)}</span></div>}
+          {d.meta?.risk === 'first_big' && <div className="rounded-lg border border-orange-500/40 bg-orange-500/10 p-2 font-semibold text-orange-200">🟠 {tx('First big top-up — check the money arrived', 'أول شحن كبير — تأكد من وصول المبلغ')}</div>}
           <Row k={tx('Customer', 'الزبون')}><Link className="text-gold" dir="ltr" to={`/users/${d.user_id}`}>{d.user_id}</Link></Row>
           <Row k={tx('Method', 'الطريقة')}>{label(d.method)}</Row>
           <Row k={tx('Requested', 'المطلوب')}>{usd(d.amount_usd)}</Row>

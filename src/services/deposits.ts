@@ -9,12 +9,14 @@ import { enqueue } from '../lib/jobs';
 import { getEmojiResolver, type EmojiResolver } from '../lib/emoji';
 import { escapeHtml, t } from '../lib/i18n';
 import { button, sendMessage, sendPhoto, type InlineKeyboard } from '../lib/telegram';
-import { AUTO_METHODS, getGateway } from '../payments';
+import { autoMethods, getGateway } from '../payments';
+import { customConfig, customIdOf } from '../payments/custom';
 import { fetchPayTransactions, checkWithHistory } from '../payments/binanceId';
 import { GatewayError, fmtAmount, patchDeposit } from '../payments/util';
 import { audit, notifyAdmins, notifyUser } from './notify';
 import { cancelPendingOrder, getOrder, payOrderWithWallet } from './orders';
 import { getUser } from './users';
+import { depositWarnings, flagFirstBigTopUp, markProof } from './payment-risk';
 
 export type DepositErrorCode = 'METHOD_DISABLED' | 'BELOW_MIN' | 'ABOVE_MAX' | 'NOT_CONFIGURED' | 'GATEWAY_ERROR' | 'GATEWAY_MIN' | 'NOT_FOUND';
 
@@ -45,7 +47,10 @@ function feePercent(s: AppSettings, method: DepositMethod): number {
     case 'binance_id': return s.payments.binance_id.fee_percent;
     case 'nowpayments': return s.payments.nowpayments.fee_percent;
     case 'shamcash': return s.payments.shamcash.fee_percent;
-    default: return 0;
+    default: {
+      const id = customIdOf(method);
+      return id ? Number(customConfig(s, id)?.fee_percent ?? 0) : 0;
+    }
   }
 }
 
@@ -85,7 +90,10 @@ export async function createDeposit(app: AppCtx, method: DepositMethod, input: C
   ) as DepositRow;
 
   try {
-    return await gw.create(app, s, { ...input, deposit } as CreateDepositInput);
+    const ins = await gw.create(app, s, { ...input, deposit } as CreateDepositInput);
+    // big first top-up: flag + alert admins (auto methods still credit on their own)
+    app.waitUntil(flagFirstBigTopUp(app, s, ins.deposit, input.user).catch((e) => console.error('risk flag failed', e)));
+    return ins;
   } catch (e) {
     const notConfigured = e instanceof GatewayError && e.message === 'NOT_CONFIGURED';
     await patchDeposit(env, deposit.id, { status: 'failed', meta: { ...deposit.meta, error: (e as Error).message.slice(0, 500) } });
@@ -178,8 +186,9 @@ export async function onDepositCredited(app: AppCtx, depositId: string): Promise
       await notifyUser(env, user.id, t(s, user.lang, 'pay_order_paid_after_deposit', { code: order.code }, em));
     } else if (res.code === 'INSUFFICIENT_BALANCE') {
       await notifyUser(env, user.id, t(s, user.lang, 'pay_order_still_insufficient', { code: order.code, missing: fmtUsd(res.missing ?? 0) }, em), home(user.lang));
-    } else if (res.code === 'ORDER_NOT_PENDING') {
-      if (order.status === 'cancelled') await notifyUser(env, user.id, t(s, user.lang, 'pay_order_not_pending', { code: order.code }, em), home(user.lang));
+    } else if (res.code === 'ORDER_NOT_PENDING' || res.code === 'FIRST_ORDER_USED') {
+      // FIRST_ORDER_USED cancelled the order: the deposit stays in the wallet
+      if (order.status === 'cancelled' || res.code === 'FIRST_ORDER_USED') await notifyUser(env, user.id, t(s, user.lang, 'pay_order_not_pending', { code: order.code }, em), home(user.lang));
     } else {
       console.error('auto-pay after deposit failed', d.id, res.code);
     }
@@ -243,10 +252,10 @@ export async function pollPendingDeposits(app: AppCtx): Promise<void> {
   const s = await getSettings(env);
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
   const rows = (must(
-    await db(env).from('deposits').select('*').in('status', ['pending', 'confirming']).in('method', AUTO_METHODS)
+    await db(env).from('deposits').select('*').in('status', ['pending', 'confirming']).in('method', autoMethods(s))
       .gte('created_at', since).order('created_at', { ascending: true }).limit(40),
     'pending deposits',
-  ) as DepositRow[]).filter((d) => !d.meta?.partial);
+  ) as DepositRow[]).filter((d) => !d.meta?.partial && !d.meta?.duplicate_of); // flagged proofs wait for an admin
 
   // Binance Pay ID: one history call shared by every open deposit
   const bid = rows.filter((d) => d.method === 'binance_id');
@@ -344,8 +353,11 @@ function reminderKeyboard(s: AppSettings, lang: Lang, d: DepositRow, em: EmojiRe
 // Manual review (ShamCash / unmatched Binance transfers)
 // ─────────────────────────────────────────────────────────────────────────────
 
+const METHOD_LABELS: Record<string, string> = { binance_pay: 'Binance Pay', binance_id: 'Binance Pay ID', nowpayments: 'USDT (NOWPayments)', shamcash: 'ShamCash', admin: 'Admin' };
+
 function methodLabel(m: DepositMethod): string {
-  return { binance_pay: 'Binance Pay', binance_id: 'Binance Pay ID', nowpayments: 'USDT (NOWPayments)', shamcash: 'ShamCash', admin: 'Admin' }[m] ?? m;
+  const custom = customIdOf(m);
+  return METHOD_LABELS[m] ?? (custom ? `Custom (${custom})` : m);
 }
 
 function reviewKeyboard(depositId: string): InlineKeyboard {
@@ -362,7 +374,7 @@ async function adminTargets(env: Env, s: AppSettings): Promise<(string | number)
 }
 
 /** Customer sends a screenshot / transaction id. Moves the deposit to review and alerts admins. */
-export async function attachProof(app: AppCtx, depositId: string, proof: { fileId?: string | null; text?: string | null }): Promise<DepositRow> {
+export async function attachProof(app: AppCtx, depositId: string, proof: { fileId?: string | null; fileUniqueId?: string | null; text?: string | null }): Promise<DepositRow> {
   const { env } = app;
   let d = await getDeposit(env, depositId);
   if (!d) throw new DepositError('NOT_FOUND');
@@ -372,9 +384,11 @@ export async function attachProof(app: AppCtx, depositId: string, proof: { fileI
     proof_file_id: proof.fileId ?? d.proof_file_id,
     proof_text: proof.text?.trim().slice(0, 500) || d.proof_text,
   });
+  // the same transaction id / picture used by another deposit → flagged, never auto-approved
+  d = await markProof(env, d, { text: proof.text, fileUniqueId: proof.fileUniqueId });
 
   // Binance Pay ID: a pasted Order ID may match automatically
-  if (d.method === 'binance_id' && proof.text && (await getSettings(env)).payments.binance_id.verify === 'auto') {
+  if (d.method === 'binance_id' && proof.text && !d.meta?.duplicate_of && (await getSettings(env)).payments.binance_id.verify === 'auto') {
     d = await checkDeposit(app, d.id);
     if (d.status === 'paid') return d;
   }
@@ -390,7 +404,8 @@ export async function attachProof(app: AppCtx, depositId: string, proof: { fileI
       `Customer must send: <b>${fmtAmount(d.pay_amount)} ${d.pay_currency ?? ''}</b>\n` +
       `Ref: <code>${d.reference ?? ''}</code>\n` +
       `User: <code>${d.user_id}</code>${user?.username ? ` @${escapeHtml(user.username)}` : ''}${user?.first_name ? ` (${escapeHtml(user.first_name)})` : ''}` +
-      (d.proof_text ? `\nProof: <code>${escapeHtml(d.proof_text)}</code>` : '');
+      (d.proof_text ? `\nProof: <code>${escapeHtml(d.proof_text)}</code>` : '') +
+      depositWarnings(d).map((w) => `\n<b>${escapeHtml(w)}</b>`).join('');
     const kb = reviewKeyboard(d.id);
     for (const chat of await adminTargets(env, s)) {
       try {

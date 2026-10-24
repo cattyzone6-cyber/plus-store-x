@@ -15,6 +15,7 @@ import { setupBotCommands } from '../../bot/commands';
 import { clearAuthCache } from './auth';
 import { streamTelegramFile } from './orders';
 import { body, check, fail, log, paging, requireOwner, type AdminEnv } from './util';
+import { cleanPermissions } from '../../lib/permissions';
 
 export const configRoutes = new Hono<AdminEnv>();
 
@@ -32,6 +33,8 @@ configRoutes.put('/settings/:section', async (c) => {
   const section = c.req.param('section') as SettingsKey;
   if (!SETTINGS_KEYS.includes(section) || section === 'texts') fail(404, 'Unknown settings section');
   const value = await body(c, z.record(z.string(), z.unknown()));
+  // custom gateways are edited through /payments/custom only: a stale copy here never overwrites them
+  if (section === 'payments') value.custom = (await getSettings(c.env, true)).payments.custom ?? [];
   if (section === 'system' && value.plan === 'paid' && !c.env.JOBS) {
     // allowed (bigger batches), but warn the UI that the queue binding is missing
   }
@@ -92,7 +95,7 @@ configRoutes.get('/secrets', async (c) => {
 configRoutes.post('/payments/test/:method', async (c) => {
   requireOwner(c);
   const method = c.req.param('method');
-  if (!['binance_pay', 'binance_id', 'nowpayments'].includes(method)) fail(404, 'Unknown payment method');
+  if (!['binance_pay', 'binance_id', 'nowpayments'].includes(method) && !/^c_[a-z0-9][a-z0-9-]{1,30}$/.test(method)) fail(404, 'Unknown payment method');
   const s = await getSettings(c.env, true);
   const result = await testGatewayKeys(c.env, s, method as DepositMethod);
   await log(c, 'payments.test', 'payment', method, { ok: result.ok });
@@ -273,9 +276,11 @@ configRoutes.patch('/admins/:id', async (c) => {
     role: z.enum(['owner', 'support']).optional(),
     telegram_id: z.number().int().positive().nullable().optional(),
     display_name: z.string().max(80).nullable().optional(),
+    permissions: z.record(z.string(), z.boolean()).nullable().optional(),
   }));
   if (id === c.get('admin').user_id && b.role === 'support') fail(409, 'You cannot demote yourself');
-  const res = await db(c.env).from('admins').update(b).eq('user_id', id).select('*').single();
+  const patch = { ...b, ...(b.permissions !== undefined ? { permissions: cleanPermissions(b.permissions) } : {}) };
+  const res = await db(c.env).from('admins').update(patch).eq('user_id', id).select('*').single();
   if (res.error) fail(409, res.error.message);
   clearAuthCache();
   await log(c, 'admin.update', 'admin', id, b);

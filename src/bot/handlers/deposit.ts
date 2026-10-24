@@ -1,7 +1,8 @@
 import type { BotContext } from '../context';
 import { answer, plain, setState, show, tr } from '../context';
 import { backHomeRow, btn, cb, fmtDate, homeRow } from '../ui';
-import { errorText, methodEmoji } from './checkout';
+import { errorText, methodButton } from './checkout';
+import { methodName } from '../../payments/custom';
 import { enabledGateways, getGateway } from '../../payments';
 import { attachProof, cancelDeposit, checkDeposit, createDeposit, getDeposit, listUserDeposits } from '../../services/deposits';
 import type { DepositInstructions } from '../../payments/types';
@@ -10,6 +11,8 @@ import { fmtUsd, round2 } from '../../lib/money';
 import { raw } from '../../lib/i18n';
 import { button, grid, type InlineKeyboard } from '../../lib/telegram';
 import type { DepositMethod, DepositRow } from '../../types';
+import { enabledCoins } from '../../payments/nowpayments';
+import { showNetworks } from './customer';
 
 const STATUS_ICON: Record<DepositRow['status'], string> = {
   pending: '🕓', confirming: '⏳', paid: '✅', expired: '⌛', rejected: '❌', cancelled: '✖️', failed: '⚠️',
@@ -21,7 +24,7 @@ export async function showDepositMenu(ctx: BotContext): Promise<void> {
   const user = (await getUser(env, ctx.st.user.id)) ?? ctx.st.user;
   const deposits = await listUserDeposits(env, user.id, 3).catch(() => [] as DepositRow[]);
   const activity = deposits.length
-    ? deposits.map((d) => `${STATUS_ICON[d.status]} +${fmtUsd(d.credited_amount ?? d.amount_usd)} · ${tr(ctx, `method_${d.method}`)} · ${fmtDate(d.created_at, user.lang)}`).join('\n')
+    ? deposits.map((d) => `${STATUS_ICON[d.status]} +${fmtUsd(d.credited_amount ?? d.amount_usd)} · ${methodName(ctx.st.s, user.lang, d.method)} · ${fmtDate(d.created_at, user.lang)}`).join('\n')
     : tr(ctx, 'deposit_no_activity');
   const html = tr(ctx, 'deposit_menu', { balance: fmtUsd(user.balance).replace('$', ''), activity: raw(activity) });
   await show(ctx, html, [
@@ -36,7 +39,7 @@ export async function showMethods(ctx: BotContext): Promise<void> {
     await show(ctx, tr(ctx, 'deposit_no_methods'), [backHomeRow(ctx, 'dep')]);
     return;
   }
-  const kb: InlineKeyboard = gws.map((g) => [btn(ctx, `method_${g.method}`, cb('dep', 'm', g.method), methodEmoji(g.method))]);
+  const kb: InlineKeyboard = gws.map((g) => [methodButton(ctx, 'method', g.method, cb('dep', 'm', g.method))]);
   kb.push(backHomeRow(ctx, 'dep'));
   await show(ctx, tr(ctx, 'deposit_choose_method'), kb);
 }
@@ -45,8 +48,11 @@ function methodMin(ctx: BotContext, method: DepositMethod): number {
   return Math.max(getGateway(method).minAmount(ctx.st.s), ctx.st.s.payments.min_deposit);
 }
 
-export async function showAmounts(ctx: BotContext, method: DepositMethod): Promise<void> {
+export async function showAmounts(ctx: BotContext, method: DepositMethod, coin?: string): Promise<void> {
   const { s, em } = ctx.st;
+  // NOWPayments with several networks: ask which one first
+  if (method === 'nowpayments' && !coin && enabledCoins(s).length > 1 && getGateway(method).isEnabled(s)) return showNetworks(ctx);
+  const coinPart = coin ? [coin] : [];
   let min: number;
   try {
     if (!getGateway(method).isEnabled(s)) throw new Error('disabled');
@@ -56,14 +62,14 @@ export async function showAmounts(ctx: BotContext, method: DepositMethod): Promi
     return;
   }
   const presets = s.payments.deposit_presets.filter((a) => a >= min && a <= s.payments.max_deposit);
-  const kb = grid(presets.map((a) => button({ text: fmtUsd(a), data: cb('dep', 'a', method, a) }, em)), 3);
-  kb.push([btn(ctx, 'btn_custom_amount', cb('dep', 'c', method), 'quantity')]);
-  kb.push(backHomeRow(ctx, 'dep:f'));
-  await show(ctx, tr(ctx, 'deposit_choose_amount', { method: tr(ctx, `method_${method}`), min: fmtUsd(min) }), kb);
+  const kb = grid(presets.map((a) => button({ text: fmtUsd(a), data: cb('dep', 'a', method, a, ...coinPart) }, em)), 3);
+  kb.push([btn(ctx, 'btn_custom_amount', cb('dep', 'c', method, ...coinPart), 'quantity')]);
+  kb.push(backHomeRow(ctx, coin && enabledCoins(s).length > 1 ? cb('dep', 'm', method) : 'dep:f'));
+  await show(ctx, tr(ctx, 'deposit_choose_amount', { method: methodName(s, ctx.st.user.lang, method), min: fmtUsd(min) }), kb);
 }
 
-export async function askCustomAmount(ctx: BotContext, method: DepositMethod): Promise<void> {
-  await setState(ctx, { kind: 'await_deposit_amount', data: { method } });
+export async function askCustomAmount(ctx: BotContext, method: DepositMethod, coin?: string): Promise<void> {
+  await setState(ctx, { kind: 'await_deposit_amount', data: { method, ...(coin ? { coin } : {}) } });
   await show(ctx, tr(ctx, 'deposit_custom_prompt', { min: fmtUsd(methodMin(ctx, method)), max: fmtUsd(ctx.st.s.payments.max_deposit) }), [backHomeRow(ctx, cb('dep', 'm', method))]);
 }
 
@@ -76,10 +82,10 @@ export async function onDepositAmountText(ctx: BotContext, text: string, data: R
     return;
   }
   await setState(ctx, null);
-  await startDeposit(ctx, method, amount);
+  await startDeposit(ctx, method, amount, data.coin ? String(data.coin) : undefined);
 }
 
-export async function startDeposit(ctx: BotContext, method: DepositMethod, amount: number): Promise<void> {
+export async function startDeposit(ctx: BotContext, method: DepositMethod, amount: number, coin?: string): Promise<void> {
   const { s } = ctx.st;
   const min = methodMin(ctx, method);
   if (amount < min || amount > s.payments.max_deposit) {
@@ -88,7 +94,7 @@ export async function startDeposit(ctx: BotContext, method: DepositMethod, amoun
   }
   try {
     const user = (await getUser(ctx.st.env, ctx.st.user.id)) ?? ctx.st.user;
-    const ins = await createDeposit(ctx.st.app, method, { user, amountUsd: amount, orderId: null, lang: user.lang });
+    const ins = await createDeposit(ctx.st.app, method, { user, amountUsd: amount, orderId: null, lang: user.lang, coin: coin ?? null });
     await answer(ctx);
     await renderDepositInstructions(ctx, ins);
   } catch (e) {
@@ -160,7 +166,7 @@ export async function askProof(ctx: BotContext, id: string): Promise<void> {
 }
 
 /** Photo / document / text received while waiting for a proof. */
-export async function onProof(ctx: BotContext, data: Record<string, unknown>, proof: { fileId?: string; text?: string }): Promise<void> {
+export async function onProof(ctx: BotContext, data: Record<string, unknown>, proof: { fileId?: string; fileUniqueId?: string; text?: string }): Promise<void> {
   const id = String(data.depositId);
   try {
     // attachProof tells the customer itself (pay_proof_received) or credits right away (Binance order id)

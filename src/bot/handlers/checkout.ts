@@ -10,9 +10,12 @@ import { getUser } from '../../services/users';
 import { enabledGateways, getGateway } from '../../payments';
 import { createDeposit, DepositError, depositErrorText } from '../../services/deposits';
 import { TicketError } from '../../services/tickets';
+import { trackProductEvent } from '../../services/insights';
 import { fmtUsd, round2 } from '../../lib/money';
 import { escapeHtml, raw } from '../../lib/i18n';
-import { button, type InlineKeyboard } from '../../lib/telegram';
+import { button, type InlineButton, type InlineKeyboard } from '../../lib/telegram';
+import { COIN_LABELS, enabledCoins } from '../../payments/nowpayments';
+import { customIdOf, methodName } from '../../payments/custom';
 import type { DepositMethod, OrderRow, RequirementField } from '../../types';
 
 /** Friendly text for an error code thrown by createOrder / payments. */
@@ -36,6 +39,7 @@ export function errorText(ctx: BotContext, e: unknown): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function startBuy(ctx: BotContext, productId: string): Promise<void> {
+  ctx.st.app.waitUntil(trackProductEvent(ctx.st.env, productId, 'checkout')); // funnel
   const res = await showQuantity(ctx, productId);
   if (res !== 'shown') await chooseQuantity(ctx, productId, res);
 }
@@ -186,10 +190,19 @@ export async function showCheckout(ctx: BotContext, order: OrderRow): Promise<vo
   lines.push(`${product ? productEmojiHtml(ctx, product) : em.html('product')} <b>${escapeHtml(product ? loc(product, 'name', user.lang) : order.product_name)}</b> × ${order.quantity}`);
   if (order.warranty_days > 0) lines.push(tr(ctx, 'checkout_warranty_line', { warranty: warrantyText(ctx, order.warranty_days) }));
   const origSubtotal = round2(Number(order.original_unit_price) * order.quantity);
-  const pct = discountPercent(Number(order.subtotal), origSubtotal);
-  if (pct > 0) {
-    const label = Number(order.user_discount_percent) > 0 ? tr(ctx, 'label_special') : tr(ctx, 'label_sale');
-    lines.push(tr(ctx, 'checkout_discount_line', { label, p: pct, saved: fmtUsd(origSubtotal - Number(order.subtotal)) }));
+  const udp = Number(order.user_discount_percent) || 0;
+  if (view?.pricing.firstOrder && udp > 0) {
+    // first-order discount on its own line; the sale (if any) keeps the normal line
+    const beforeFirst = round2(Number(order.subtotal) / (1 - udp / 100));
+    lines.push(tr(ctx, 'first_order_line', { p: udp, saved: fmtUsd(beforeFirst - Number(order.subtotal)) }));
+    const salePct = discountPercent(beforeFirst, origSubtotal);
+    if (salePct > 0) lines.push(tr(ctx, 'checkout_discount_line', { label: tr(ctx, 'label_sale'), p: salePct, saved: fmtUsd(origSubtotal - beforeFirst) }));
+  } else {
+    const pct = discountPercent(Number(order.subtotal), origSubtotal);
+    if (pct > 0) {
+      const label = udp > 0 ? tr(ctx, 'label_special') : tr(ctx, 'label_sale');
+      lines.push(tr(ctx, 'checkout_discount_line', { label, p: pct, saved: fmtUsd(origSubtotal - Number(order.subtotal)) }));
+    }
   }
   if (order.promo_code && Number(order.discount_amount) > 0) {
     lines.push(tr(ctx, 'checkout_promo_line', { code: order.promo_code, amount: fmtUsd(order.discount_amount) }));
@@ -212,7 +225,7 @@ export async function showCheckout(ctx: BotContext, order: OrderRow): Promise<vo
     const gws = enabledGateways(s);
     if (gws.length) {
       kb.push([button({ text: tr(ctx, 'btn_add_to_wallet', { amount: fmtUsd(missing) }), emoji: 'deposit', data: cb('dep', 'o', order.id), style: 'primary' }, em)]);
-      for (const g of gws) kb.push([btn(ctx, `pay_with_${g.method}`, cb('pay', order.id, g.method), methodEmoji(g.method))]);
+      for (const g of gws) kb.push([methodButton(ctx, 'pay_with', g.method, cb('pay', order.id, g.method))]);
     } else {
       kb.push([btn(ctx, 'btn_deposit', 'dep', 'deposit', 'primary')]);
     }
@@ -223,6 +236,12 @@ export async function showCheckout(ctx: BotContext, order: OrderRow): Promise<vo
     btn(ctx, 'btn_cancel', cb('cancel', order.id), 'cancel', 'danger'),
   ]);
   await show(ctx, html, kb);
+}
+
+/** Button for a payment method: custom gateways (API library) show their own name. */
+export function methodButton(ctx: BotContext, keyPrefix: 'method' | 'pay_with', method: DepositMethod, data: string): InlineButton {
+  if (customIdOf(method)) return button({ text: methodName(ctx.st.s, ctx.st.user.lang, method), emoji: 'deposit', data }, ctx.st.em);
+  return btn(ctx, `${keyPrefix}_${method}`, data, methodEmoji(method));
 }
 
 export function methodEmoji(m: DepositMethod): string {
@@ -255,7 +274,7 @@ export async function payWithWallet(ctx: BotContext, orderId: number): Promise<v
 }
 
 /** pay:<orderId>:<method> and dep:o:<orderId> — top up the missing amount for an order. */
-export async function payWithGateway(ctx: BotContext, orderId: number, method: DepositMethod | null): Promise<void> {
+export async function payWithGateway(ctx: BotContext, orderId: number, method: DepositMethod | null, coin?: string): Promise<void> {
   const { s } = ctx.st;
   const order = await ownPendingOrder(ctx, orderId);
   if (!order || order.status !== 'pending_payment') return void (await answer(ctx, tr(ctx, 'err_ORDER_NOT_PENDING'), true));
@@ -265,7 +284,7 @@ export async function payWithGateway(ctx: BotContext, orderId: number, method: D
 
   if (!method) {
     // list methods for this order
-    const kb: InlineKeyboard = enabledGateways(s).map((g) => [btn(ctx, `pay_with_${g.method}`, cb('pay', order.id, g.method), methodEmoji(g.method))]);
+    const kb: InlineKeyboard = enabledGateways(s).map((g) => [methodButton(ctx, 'pay_with', g.method, cb('pay', order.id, g.method))]);
     kb.push([btn(ctx, 'btn_back', cb('ck', order.id), 'back', s.bot.nav_style)]);
     await show(ctx, tr(ctx, 'deposit_choose_method_order', { amount: fmtUsd(missing), code: order.code }), kb);
     return;
@@ -278,9 +297,19 @@ export async function payWithGateway(ctx: BotContext, orderId: number, method: D
     gw = null;
   }
   if (!gw || !gw.isEnabled(s)) return void (await answer(ctx, tr(ctx, 'err_METHOD_DISABLED'), true));
+
+  // NOWPayments with several networks: ask which one first (pay:<order>:nowpayments:<coin>)
+  const coins = method === 'nowpayments' ? enabledCoins(s) : [];
+  if (coins.length > 1 && !(coin && coins.includes(coin))) {
+    const kb: InlineKeyboard = coins.map((c) => [{ text: COIN_LABELS[c] ?? c.toUpperCase(), callback_data: cb('pay', order.id, 'nowpayments', c), style: 'primary' } as InlineButton]);
+    kb.push([btn(ctx, 'btn_back', cb('pay', order.id), 'back', s.bot.nav_style)]);
+    await show(ctx, tr(ctx, 'deposit_choose_network'), kb);
+    return;
+  }
+
   const amount = round2(Math.max(missing, gw.minAmount(s), s.payments.min_deposit));
   try {
-    const ins = await createDeposit(ctx.st.app, method, { user, amountUsd: amount, orderId: order.id, lang: user.lang });
+    const ins = await createDeposit(ctx.st.app, method, { user, amountUsd: amount, orderId: order.id, lang: user.lang, coin: coins.length ? (coin ?? coins[0]) : null });
     await answer(ctx);
     await renderDepositInstructions(ctx, ins, { amountNote: amount > missing ? tr(ctx, 'deposit_min_note', { amount: fmtUsd(amount), missing: fmtUsd(missing) }) : '' });
   } catch (e) {

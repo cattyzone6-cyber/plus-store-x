@@ -11,6 +11,8 @@ import { ProviderError, type PurchaseResult } from '../providers/types';
 import { notifyAdmins } from './notify';
 import { sendDeliveryMessage, sendOrderStatusMessage } from './delivery';
 import { getUser } from './users';
+import { trackProductEvent } from './insights';
+import { endsAtFor } from './customer';
 
 export class OrderError extends Error {
   constructor(public readonly code: string, message?: string) {
@@ -129,6 +131,7 @@ export async function createOrder(app: AppCtx, input: CreateOrderInput): Promise
     promo_code_id: promo?.id ?? null,
     promo_code: promo?.code ?? null,
     user_discount_percent: pricing.userDiscountPercent,
+    first_order: pricing.firstOrder,
     status: 'pending_payment',
     inputs,
     warranty_days: product.warranty_days,
@@ -145,12 +148,31 @@ export type PayResult =
 
 /** Pay a pending order from the wallet, then start fulfilment in the background. */
 export async function payOrderWithWallet(app: AppCtx, orderId: number): Promise<PayResult> {
+  // First-order discount: one paid order per customer. Claim it atomically before paying; if
+  // another order already used it, cancel this one (the customer re-opens the product and gets
+  // the normal price). Released again when the payment itself fails.
+  const pending = await getOrder(app.env, orderId);
+  let claimedAt: string | null = null;
+  if (pending?.first_order && pending.status === 'pending_payment') {
+    const now = new Date().toISOString();
+    const claimed = must(await db(app.env).from('users').update({ first_order_used_at: now })
+      .eq('id', pending.user_id).is('first_order_used_at', null).eq('orders_count', 0).select('id'), 'first order claim') as { id: number }[];
+    if (!claimed.length) {
+      await cancelPendingOrder(app.env, orderId);
+      return { ok: false, code: 'FIRST_ORDER_USED', order: await getOrder(app.env, orderId) };
+    }
+    claimedAt = now;
+  }
   try {
     const order = await rpc<OrderRow>(app.env, 'order_pay_wallet', { p_order_id: orderId });
     await enqueue(app, { type: 'fulfill_order', orderId: order.id });
+    app.waitUntil(trackProductEvent(app.env, order.product_id, 'paid')); // funnel
     return { ok: true, order };
   } catch (e) {
     const code = dbErrorCode(e) ?? 'PAYMENT_FAILED';
+    if (claimedAt && pending) {
+      await db(app.env).from('users').update({ first_order_used_at: null }).eq('id', pending.user_id).eq('first_order_used_at', claimedAt);
+    }
     const order = await getOrder(app.env, orderId);
     if (code === 'INSUFFICIENT_BALANCE' && order) {
       const user = await getUser(app.env, order.user_id);
@@ -380,6 +402,9 @@ export async function deliverOrder(
   const now = new Date();
   const partial = items.length > 0 && items.length < order.quantity;
   const warrantyUntil = order.warranty_days > 0 ? new Date(now.getTime() + order.warranty_days * 86400_000).toISOString() : null;
+  const prod = order.product_id
+    ? (must(await db(env).from('products').select('sold_count,duration_days').eq('id', order.product_id).maybeSingle(), 'sold') as { sold_count: number; duration_days: number | null } | null)
+    : null;
 
   let updated = await patchOrder(env, order.id, {
     ...(opts.extra ?? {}),
@@ -390,12 +415,12 @@ export async function deliverOrder(
     delivered_qty: partial ? items.length : order.quantity,
     delivered_at: now.toISOString(),
     warranty_until: warrantyUntil,
+    ends_at: endsAtFor(now, prod?.duration_days), // subscription end (none for lifetime / unknown length)
     error: null,
   });
 
-  if (order.product_id) {
-    const p = must(await db(env).from('products').select('sold_count').eq('id', order.product_id).maybeSingle(), 'sold') as { sold_count: number } | null;
-    if (p) await db(env).from('products').update({ sold_count: p.sold_count + updated.delivered_qty }).eq('id', order.product_id);
+  if (order.product_id && prod) {
+    await db(env).from('products').update({ sold_count: prod.sold_count + updated.delivered_qty }).eq('id', order.product_id);
   }
 
   if (partial) {

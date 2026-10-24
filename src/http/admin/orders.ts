@@ -7,6 +7,7 @@ import { tg } from '../../lib/telegram';
 import { cancelPendingOrder, deliverManual, getOrder, OrderError, refundOrder } from '../../services/orders';
 import { approveManualDeposit, rejectDeposit } from '../../services/deposits';
 import { appCtx, body, check, fail, likePattern, log, paging, requireOwner, type AdminEnv } from './util';
+import { requirePerm } from './perm';
 
 export const orderRoutes = new Hono<AdminEnv>();
 
@@ -77,6 +78,7 @@ function orderErr(e: unknown): never {
 }
 
 orderRoutes.post('/orders/:id/deliver', async (c) => {
+  requirePerm(c, 'deliver');
   const id = Number(c.req.param('id'));
   const b = await body(c, z.object({ items: z.array(z.string()).default([]), text: z.string().optional() }));
   const items = [...b.items, ...(b.text ? b.text.split('\n') : [])].map((s) => s.trim()).filter(Boolean);
@@ -106,6 +108,7 @@ orderRoutes.post('/orders/:id/refund', async (c) => {
 });
 
 orderRoutes.post('/orders/:id/retry', async (c) => {
+  requirePerm(c, 'deliver');
   const id = Number(c.req.param('id'));
   const rows = check(await db(c.env).from('orders').update({ status: 'paid', error: null })
     .eq('id', id).in('status', ['failed', 'manual_pending', 'processing', 'awaiting_provider']).select('id')) as { id: number }[];
@@ -165,6 +168,7 @@ orderRoutes.get('/deposits/:id', async (c) => {
 });
 
 orderRoutes.post('/deposits/:id/approve', async (c) => {
+  requirePerm(c, 'approve_payments');
   const id = c.req.param('id');
   const b = await body(c, z.object({ credit_usd: z.number().positive().optional() }));
   const d = check(await db(c.env).from('deposits').select('status,amount_usd').eq('id', id).maybeSingle()) as Pick<DepositRow, 'status' | 'amount_usd'> | null;
@@ -177,6 +181,7 @@ orderRoutes.post('/deposits/:id/approve', async (c) => {
 });
 
 orderRoutes.post('/deposits/:id/reject', async (c) => {
+  requirePerm(c, 'approve_payments');
   const id = c.req.param('id');
   const b = await body(c, z.object({ note: z.string().max(500).optional() }));
   const res = await rejectDeposit(appCtx(c), id, c.get('admin').user_id, b.note);

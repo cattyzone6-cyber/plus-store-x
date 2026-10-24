@@ -6,6 +6,7 @@ import { escapeHtml } from '../../lib/i18n';
 import { notifyUser } from '../../services/notify';
 import { resolveTicket } from '../../services/tickets';
 import { appCtx, body, check, fail, likePattern, log, paging, requireOwner, type AdminEnv } from './util';
+import { requirePerm } from './perm';
 
 export const userRoutes = new Hono<AdminEnv>();
 
@@ -25,6 +26,8 @@ userRoutes.get('/users', async (c) => {
   }
   if (c.req.query('banned') === 'true') q = q.eq('is_banned', true);
   if (c.req.query('with_balance') === 'true') q = q.gt('balance', 0);
+  const tag = c.req.query('tag')?.trim();
+  if (tag) q = q.contains('tags', [tag]);
   const res = await q.range(from, to);
   return c.json({ ok: true, total: res.count ?? 0, page, limit, items: check(res) });
 });
@@ -79,14 +82,18 @@ userRoutes.patch('/users/:id', async (c) => {
     ban_reason: z.string().max(300).nullable().optional(),
     note: z.string().max(2000).nullable().optional(),
     lang: z.enum(['en', 'ar']).optional(),
+    tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
+    is_reseller: z.boolean().optional(),
   }));
-  if (b.discount_percent !== undefined) requireOwner(c);
+  if (b.discount_percent !== undefined || b.is_reseller !== undefined) requireOwner(c);
+  if (b.tags) b.tags = [...new Set(b.tags)];
   const row = check(await db(c.env).from('users').update(b).eq('id', id).select('*').single());
   await log(c, 'user.update', 'user', id, b);
   return c.json({ ok: true, user: row });
 });
 
 userRoutes.post('/users/:id/message', async (c) => {
+  requirePerm(c, 'users_message');
   const id = Number(c.req.param('id'));
   const b = await body(c, z.object({ text: z.string().min(1).max(4000), html: z.boolean().optional() }));
   const ok = await notifyUser(c.env, id, b.html ? b.text : escapeHtml(b.text));
@@ -126,6 +133,7 @@ userRoutes.get('/tickets/:id', async (c) => {
 });
 
 userRoutes.post('/tickets/:id/resolve', async (c) => {
+  requirePerm(c, 'tickets');
   const id = Number(c.req.param('id'));
   const b = await body(c, z.object({
     resolution: z.enum(['replaced', 'refunded', 'rejected', 'answered']),

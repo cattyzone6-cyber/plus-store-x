@@ -7,6 +7,7 @@ import { cleanProviderName, durationText } from '../../lib/names';
 import { buildOption, priceProduct } from '../../services/pricing';
 import { decryptJson, encryptJson, mask } from '../../lib/crypto';
 import { ADAPTERS, getAdapter, providerContext } from '../../providers/registry';
+import { validateProviderSpec } from '../../lib/spec';
 import type { ProviderCredentials } from '../../providers/types';
 import { syncProvider } from '../../services/sync';
 import { appCtx, body, check, fail, likePattern, log, paging, requireOwner, type AdminEnv } from './util';
@@ -75,6 +76,7 @@ const providerSchema = z.object({
   config: z.record(z.string(), z.unknown()).optional(),
   sync_interval_minutes: z.number().int().min(1).max(1440).optional(),
   low_balance_threshold: z.number().nullable().optional(),
+  delivery_minutes: z.number().int().min(1).max(100_000).nullable().optional(),
   sort: z.number().int().optional(),
   // import defaults (null = use the store-wide setting)
   import_category_id: z.string().uuid().nullable().optional(),
@@ -86,6 +88,13 @@ const providerSchema = z.object({
   import_description_ar: z.string().max(4000).nullable().optional(),
 });
 
+/** A 'spec' provider must carry a valid definition in config.spec (checked on create and update). */
+function checkSpecConfig(kind: string, config: Record<string, unknown> | undefined): void {
+  if (kind !== 'spec') return;
+  const r = validateProviderSpec(config?.spec);
+  if (!r.ok) fail(422, `Invalid API definition: ${r.errors.slice(0, 5).join('; ')}`);
+}
+
 const IMPORT_DEFAULT_KEYS = [
   'import_category_id', 'import_markup_percent', 'import_markup_fixed', 'import_min_margin_percent',
   'max_jump_percent', 'import_description_en', 'import_description_ar',
@@ -94,6 +103,7 @@ const IMPORT_DEFAULT_KEYS = [
 providerRoutes.post('/providers', async (c) => {
   const b = await body(c, providerSchema);
   if (!ADAPTERS[b.kind]) fail(422, `Unknown provider kind ${b.kind}`);
+  checkSpecConfig(b.kind, b.config);
   const creds = Object.fromEntries(Object.entries(b.credentials ?? {}).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, v.trim()]));
   const row = check(
     await db(c.env).from('providers').insert({
@@ -105,6 +115,7 @@ providerRoutes.post('/providers', async (c) => {
       config: b.config ?? {},
       sync_interval_minutes: b.sync_interval_minutes ?? 10,
       low_balance_threshold: b.low_balance_threshold ?? null,
+      delivery_minutes: b.delivery_minutes ?? null,
       sort: b.sort ?? 0,
     }).select('*').single(),
   ) as ProviderRow;
@@ -118,11 +129,12 @@ providerRoutes.patch('/providers/:id', async (c) => {
   const current = check(await db(c.env).from('providers').select('*').eq('id', id).maybeSingle()) as ProviderRow | null;
   if (!current) fail(404, 'Provider not found');
   const patch: Record<string, unknown> = {};
-  for (const k of ['name', 'enabled', 'config', 'sync_interval_minutes', 'low_balance_threshold', 'sort', ...IMPORT_DEFAULT_KEYS] as const) {
+  for (const k of ['name', 'enabled', 'config', 'sync_interval_minutes', 'low_balance_threshold', 'delivery_minutes', 'sort', ...IMPORT_DEFAULT_KEYS] as const) {
     const v = b[k];
     if (v !== undefined) patch[k] = typeof v === 'string' && v.trim() === '' ? null : v;
   }
   if (b.base_url) patch.base_url = b.base_url.replace(/\/+$/, '');
+  if (b.config !== undefined || (b.kind && b.kind !== current.kind)) checkSpecConfig(b.kind ?? current.kind, (b.config ?? current.config) as Record<string, unknown>);
   if (b.kind && b.kind !== current.kind) {
     if (!ADAPTERS[b.kind]) fail(422, `Unknown provider kind ${b.kind}`);
     patch.kind = b.kind;
@@ -500,6 +512,7 @@ providerRoutes.post('/import/apply', async (c) => {
         image_url: pp.image_url,
         emoji: pp.emoji && EMOJI_RE.test(pp.emoji) ? pp.emoji : null,
         warranty_days: warranty,
+        duration_days: clean.durationDays,
         duration_en: durationText(clean.durationDays, 'en'),
         duration_ar: durationText(clean.durationDays, 'ar'),
         pricing_mode: 'markup',

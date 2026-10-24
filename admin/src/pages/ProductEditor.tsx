@@ -15,6 +15,7 @@ interface InputField { key: string; per_unit?: boolean; required?: boolean; opti
 interface Product {
   id: string; category_id: string | null; name_en: string; name_ar: string | null; description_en: string | null; description_ar: string | null;
   emoji: string | null; custom_emoji_id: string | null; image_url: string | null; duration_en: string | null; duration_ar: string | null;
+  duration_days?: number | null; manual_eta_minutes?: number | null;
   warranty_days: number; fulfillment: 'auto' | 'manual'; pricing_mode: 'markup' | 'manual'; markup_percent: number | null; markup_fixed: number | null;
   manual_price: number | null; base_cost: number | null; compare_at_price: number | null; sale_percent: number;
   qty_discounts: { min_qty: number; percent: number }[]; routing: 'priority' | 'cheapest'; on_failure: string | null;
@@ -290,6 +291,8 @@ export default function ProductEditor() {
             <Field label={tx('Description (AR)', 'الوصف (عربي)')}><Textarea dir="rtl" rows={7} value={f.description_ar ?? ''} onChange={(e) => set('description_ar', e.target.value || null)} /></Field>
             <Field label={tx('Duration (EN)', 'المدة (إنجليزي)')}><Input value={f.duration_en ?? ''} onChange={(e) => set('duration_en', e.target.value || null)} placeholder="1 month" /></Field>
             <Field label={tx('Duration (AR)', 'المدة (عربي)')}><Input dir="rtl" value={f.duration_ar ?? ''} onChange={(e) => set('duration_ar', e.target.value || null)} placeholder="شهر واحد" /></Field>
+            <Field label={tx('Length in days', 'المدة بالأيام')} hint={tx('Shows the end date in My orders. 0 = lifetime, empty = none.', 'تظهر تاريخ الانتهاء في «طلباتي». 0 = مدى الحياة، فارغ = بدون.')}><NumberInput allowNull value={f.duration_days ?? null} onChange={(v) => set('duration_days', v)} /></Field>
+            <Field label={tx('Delivered by hand within (minutes)', 'يُسلَّم يدوياً خلال (دقائق)')} hint={tx('For manual packs: customers see “usually arrives within ~N minutes”.', 'للباقات اليدوية: يرى الزبون «يصل عادةً خلال ~N دقيقة».')}><NumberInput allowNull value={f.manual_eta_minutes ?? null} onChange={(v) => set('manual_eta_minutes', v)} /></Field>
             <Field label={tx('Product', 'المنتج')} hint={tx('The product this pack is listed under (e.g. ChatGPT Plus). Its category follows the product.', 'المنتج الذي تظهر تحته هذه الباقة (مثل ChatGPT Plus). قسمها يتبع المنتج.')}>
               <Select value={f.group_id ?? ''} onChange={(e) => {
                 const g = groups.data?.groups.find((x) => x.id === e.target.value);

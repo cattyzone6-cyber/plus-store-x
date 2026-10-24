@@ -104,6 +104,16 @@ export default function System() {
           </div>
         </Card>
       </div>
+      <Card className="mt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="font-semibold">{tx('Require two-factor sign-in', 'إلزام التحقق بخطوتين')}</div>
+            <p className="mt-1 text-xs text-ink-400">{tx('When on, every admin who added an authenticator app (My account) must enter its 6-digit code after the password. Admins without one are not affected.', 'عند التفعيل، كل مشرف أضاف تطبيق مصادقة (حسابي) يجب أن يدخل الرمز المكوّن من 6 أرقام بعد كلمة المرور. المشرفون بدون تطبيق لا يتأثرون.')}</p>
+            <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-300">⚠️ {tx('This only protects admins who already added an authenticator. It does not force anyone to add one: ask every admin to set it up in My account.', 'هذا يحمي فقط المشرفين الذين أضافوا تطبيق مصادقة. لا يُجبر أحداً على إضافته: اطلب من كل مشرف إعداده من «حسابي».')}</p>
+          </div>
+          <Button variant={sys.require_2fa ? 'danger' : 'primary'} loading={busy === 'sys'} onClick={() => void saveSystem({ require_2fa: !sys.require_2fa })}>{sys.require_2fa ? tx('Turn off', 'إيقاف') : tx('Turn on', 'تفعيل')}</Button>
+        </div>
+      </Card>
       <div className="mt-4"><AuditLog /></div>
     </>
   );

@@ -2,14 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, LayoutGrid, TrendingUp, Server, FolderTree, Package, ShoppingCart, Hand, Wallet, Users, LifeBuoy, TicketPercent, Gift,
-  PartyPopper, Sparkles, Megaphone, Smile, Settings, ShieldCheck, Cpu, Menu, X, LogOut, Languages, ExternalLink,
+  PartyPopper, Sparkles, Megaphone, Smile, Settings, ShieldCheck, Cpu, Menu, X, LogOut, Languages, ExternalLink, UserCog, Star, Flame,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useT, type UiKey } from '../lib/i18n';
 import { useApi } from '../lib/hooks';
 import { cx } from './ui';
 
-interface NavItem { to: string; key?: UiKey; label?: [en: string, ar: string]; icon: ReactNode; owner?: boolean; badge?: number }
+interface NavItem { to: string; key?: UiKey; label?: [en: string, ar: string]; icon: ReactNode; owner?: boolean; badge?: number; /** support sees it when this permission is on */ perm?: string }
 
 export function Layout() {
   const { admin, config, signOut } = useAuth();
@@ -28,6 +28,7 @@ export function Layout() {
       { to: '/catalog', key: 'catalog', icon: <LayoutGrid className="h-4 w-4" /> },
       { to: '/categories', key: 'categories', icon: <FolderTree className="h-4 w-4" /> },
       { to: '/products', key: 'products', icon: <Package className="h-4 w-4" /> },
+      { to: '/bundles', label: ['Bundles', 'الحزم'], icon: <Gift className="h-4 w-4" />, owner: true },
     ] },
     { title: 'sales', items: [
       { to: '/orders', key: 'orders', icon: <ShoppingCart className="h-4 w-4" /> },
@@ -37,19 +38,22 @@ export function Layout() {
     { title: 'customers', items: [
       { to: '/users', key: 'users', icon: <Users className="h-4 w-4" /> },
       { to: '/tickets', key: 'tickets', icon: <LifeBuoy className="h-4 w-4" />, badge: ov.open_tickets },
+      { to: '/reviews', label: ['Reviews', 'التقييمات'], icon: <Star className="h-4 w-4" /> },
     ] },
     { title: 'marketing', items: [
       { to: '/promos', key: 'promos', icon: <TicketPercent className="h-4 w-4" />, owner: true },
+      { to: '/flash-sales', label: ['Flash sales', 'العروض'], icon: <Flame className="h-4 w-4" />, owner: true },
       { to: '/redeem', key: 'redeem', icon: <Gift className="h-4 w-4" />, owner: true },
       { to: '/giveaways', key: 'giveaways', icon: <PartyPopper className="h-4 w-4" />, owner: true },
       { to: '/freebies', key: 'freebies', icon: <Sparkles className="h-4 w-4" />, owner: true },
-      { to: '/broadcasts', key: 'broadcasts', icon: <Megaphone className="h-4 w-4" />, owner: true },
+      { to: '/broadcasts', key: 'broadcasts', icon: <Megaphone className="h-4 w-4" />, owner: true, perm: 'broadcasts' },
     ] },
     { title: 'settings', items: [
       { to: '/emojis', key: 'emojis', icon: <Smile className="h-4 w-4" /> },
       { to: '/settings', key: 'settings', icon: <Settings className="h-4 w-4" />, owner: true },
       { to: '/admins', key: 'admins', icon: <ShieldCheck className="h-4 w-4" />, owner: true },
       { to: '/system', key: 'system', icon: <Cpu className="h-4 w-4" />, owner: true },
+      { to: '/account', label: ['My account', 'حسابي'], icon: <UserCog className="h-4 w-4" /> },
     ] },
   ];
 
@@ -61,7 +65,7 @@ export function Layout() {
   const nav = (
     <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-4">
       {groups.map((g) => {
-        const items = g.items.filter((i) => !i.owner || isOwner);
+        const items = g.items.filter((i) => !i.owner || isOwner || (i.perm && admin?.permissions?.[i.perm] === true));
         if (!items.length) return null;
         return (
           <div key={g.title}>

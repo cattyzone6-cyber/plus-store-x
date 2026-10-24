@@ -8,6 +8,7 @@ import { usd, num } from '../lib/format';
 import { Badge, Button, Card, Dialog, ErrorBox, Field, Input, Loading, PageHeader, Pagination, Select, Table, useToast } from '../components/ui';
 import { PausedNote, PriceTag, StockBadge } from '../components/catalog/PackList';
 import type { Pack } from '../components/catalog/types';
+import { BulkMarkupButton } from '../components/catalog/BulkMarkup';
 
 type ProductListItem = Pack;
 interface GroupOption { id: string; name_en: string; category_id: string | null }
@@ -111,6 +112,7 @@ function BulkBar({ ids, categories, groups, onDone }: { ids: string[]; categorie
         <Button size="sm" loading={busy === 'hide'} onClick={() => act('hide')}>{tx('Hide', 'إخفاء')}</Button>
         <Button size="sm" loading={busy === 'feature'} onClick={() => act('feature')}>{tx('Feature', 'تمييز')}</Button>
         <Button size="sm" loading={busy === 'unfeature'} onClick={() => act('unfeature')}>{tx('Unfeature', 'إلغاء التمييز')}</Button>
+        <BulkMarkupButton ids={ids} onDone={onDone} />
         <Button size="sm" variant="danger" loading={busy === 'delete'} onClick={remove}><Trash2 className="h-4 w-4" /> {tx('Delete', 'حذف')}</Button>
         <Button size="sm" variant="ghost" onClick={onDone} className="ms-auto"><X className="h-4 w-4" /> {tx('Clear', 'مسح')}</Button>
       </div>
@@ -195,7 +197,7 @@ export default function Products() {
   return (
     <>
       <PageHeader title={tx('Packs', 'الباقات')} sub={tx('Every pack customers can buy, with its full name. Each pack can be fed by several sources.', 'كل باقة يمكن للعميل شراؤها باسمها الكامل. كل باقة يمكن أن تُغذّى من عدة مصادر.')}
-        actions={owner && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> {tx('New pack', 'باقة جديدة')}</Button>} />
+        actions={owner && <div className="flex flex-wrap gap-2"><BulkMarkupButton /><Button variant="primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> {tx('New pack', 'باقة جديدة')}</Button></div>} />
       <Card>
         <div className="mb-3 grid gap-2 sm:flex sm:flex-wrap">
           <Input placeholder={tx('Search…', 'بحث…')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="sm:max-w-xs" />

@@ -21,6 +21,7 @@ export const DEFAULT_EMOJIS: Record<string, string> = {
   profile: '👤',
   orders: '📋',
   support: '✉️',
+  faq: '❓',
   referrals: '⭐',
   giveaways: '🎉',
   redeem: '🎟️',

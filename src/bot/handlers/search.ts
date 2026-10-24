@@ -6,6 +6,7 @@ import { setState, show, tr } from '../context';
 import { btn, homeRow, loc, priceText, truncate } from '../ui';
 import { groupButton, productButton, searchButton } from './shop';
 import { featuredCatalog, searchCatalog, searchWords, type SearchResult } from '../../services/search';
+import { recordSearchMiss } from '../../services/insights';
 import type { ProductView } from '../../services/catalog';
 import { getSettings } from '../../lib/settings';
 import { getEmojiResolver, type EmojiResolver } from '../../lib/emoji';
@@ -38,6 +39,7 @@ export async function runSearch(ctx: BotContext, query: string): Promise<void> {
   const { groups, packs } = await searchCatalog(env, s, q, user, MAX_RESULTS);
   await setState(ctx, { kind: 'await_search' });
   const count = groups.length + packs.length;
+  if (!count) ctx.st.app.waitUntil(recordSearchMiss(env, q)); // owner sees what customers miss
   const kb = [...groups.map((g) => [groupButton(ctx, g)]), ...packs.map((v) => [productButton(ctx, v)])];
   kb.push([searchButton(ctx, 'btn_search_again'), btn(ctx, 'btn_browse_shop', 'shop', 'shop')]);
   kb.push(homeRow(ctx));
@@ -125,6 +127,17 @@ export function inlineResults(res: SearchResult, lang: Lang, botUsername: string
   return out.slice(0, MAX_RESULTS);
 }
 
+const inlineMissAt = new Map<number, number>();
+
+/** Per-isolate throttle for recording inline misses (bounded map). */
+export function inlineMissAllowed(userId: number, now = Date.now()): boolean {
+  const last = inlineMissAt.get(userId);
+  if (last != null && now - last < 60_000) return false;
+  if (inlineMissAt.size > 5000) for (const [k, t] of inlineMissAt) if (now - t >= 60_000) inlineMissAt.delete(k);
+  inlineMissAt.set(userId, now);
+  return true;
+}
+
 /**
  * Answer an inline query. Runs before the user middleware (no user is created for inline
  * queries). Prices are the public ones (no personal discounts: the card is shared). Results
@@ -144,9 +157,13 @@ export async function onInlineQuery(ctx: Context, app: AppCtx): Promise<void> {
   const tt = (key: string, vars: Record<string, unknown> = {}) => t(s, lang, key, vars, em);
 
   const query = iq.query.trim().slice(0, 64);
-  const res = query && searchWords(query).length
+  const searched = !!query && searchWords(query).length > 0;
+  const res = searched
     ? await searchCatalog(env, s, query, null, MAX_RESULTS)
     : await featuredCatalog(env, s, null, MAX_RESULTS);
+  // inline queries arrive while typing, from anyone (before the flood limiter): only fuller
+  // words, at most one recorded miss per Telegram user per minute
+  if (searched && !res.groups.length && !res.packs.length && inlineMissAllowed(iq.from.id)) app.waitUntil(recordSearchMiss(env, query, 4));
   await ctx.answerInlineQuery(inlineResults(res, lang, ctx.me.username, tt, em), {
     cache_time: 60,
     is_personal: true,

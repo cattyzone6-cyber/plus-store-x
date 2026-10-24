@@ -13,6 +13,8 @@ export interface CreateDepositInput {
   amountUsd: number;      // wallet credit wanted
   orderId?: number | null; // pay this order after credit
   lang: Lang;
+  /** NOWPayments: the coin / network the customer picked (must be one of the enabled coins) */
+  coin?: string | null;
 }
 
 /** What the bot shows the customer after creating a deposit. */

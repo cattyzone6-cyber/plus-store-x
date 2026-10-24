@@ -16,6 +16,9 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY: string;
   SUPABASE_ANON_KEY: string;
   ENCRYPTION_KEY: string;
+  /** optional: the coder's API library (boti.ghawi.app) — overrides Settings → System / the panel secret */
+  LIBRARY_URL?: string;
+  LIBRARY_KEY?: string;
 }
 
 /** Everything a service needs: env + a way to run work after the response is sent. */

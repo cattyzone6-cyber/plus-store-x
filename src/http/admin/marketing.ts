@@ -5,12 +5,16 @@ import { db } from '../../lib/db';
 import { randomCode } from '../../lib/crypto';
 import { enqueue } from '../../lib/jobs';
 import { appCtx, body, check, fail, likePattern, log, paging, requireOwner, type AdminEnv } from './util';
+import { requirePerm } from './perm';
 
 export const marketingRoutes = new Hono<AdminEnv>();
 
 const ownerOnly = async (c: Parameters<typeof requireOwner>[0], next: () => Promise<void>) => { requireOwner(c); await next(); };
-for (const p of ['/promo-codes', '/promo-codes/*', '/redeem-codes', '/redeem-codes/*', '/giveaways', '/giveaways/*', '/freebies', '/freebies/*', '/broadcasts', '/broadcasts/*']) {
+for (const p of ['/promo-codes', '/promo-codes/*', '/redeem-codes', '/redeem-codes/*', '/giveaways', '/giveaways/*', '/freebies', '/freebies/*']) {
   marketingRoutes.use(p, ownerOnly);
+}
+for (const p of ['/broadcasts', '/broadcasts/*']) {
+  marketingRoutes.use(p, async (c, next) => { requirePerm(c, 'broadcasts'); await next(); });
 }
 
 const isoDate = z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}/));

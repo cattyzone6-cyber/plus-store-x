@@ -4,10 +4,13 @@ import { useApi } from '../lib/hooks';
 import { useTx } from '../lib/i18n';
 import { usd, num } from '../lib/format';
 import { Badge, Card, ErrorBox, Input, Loading, PageHeader, Table, Tabs, cx } from '../components/ui';
+import { FunnelCard } from '../components/FunnelCard';
 
 interface Totals {
   revenue: number; cost: number; profit: number; margin_percent: number | null;
   orders: number; units: number; refunds: number; avg_order: number | null;
+  /** payment gateway fees for the range (settings payments.gateway_costs) and profit after them */
+  gateway_costs?: number; net_profit?: number;
 }
 interface Day { day: string; revenue: number; cost: number; profit: number; orders: number }
 interface ProductRow { key: string; name: string; kind: 'product' | 'pack'; units: number; revenue: number; cost: number; profit: number; margin_percent: number | null }
@@ -16,6 +19,7 @@ interface ProviderRow { provider_id: string | null; name: string; orders: number
 interface ProfitData {
   totals: Totals; previous: Totals; by_day: Day[];
   by_product: ProductRow[]; by_pack: PackRow[]; by_provider: ProviderRow[];
+  gateway_costs?: { method: string; volume: number; cost: number }[];
 }
 
 type Preset = 'today' | '7d' | '30d' | '90d' | 'month' | 'custom';
@@ -192,6 +196,24 @@ export default function Profit() {
             <Kpi label={tx('Units sold', 'الوحدات المباعة')} value={num(t.units)} cur={n(t.units)} prev={n(p.units)} />
           </div>
 
+          {t.net_profit != null && (
+            <Card className="mt-3">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <div>
+                  <div className="text-xs text-ink-400">{tx('Net profit (after payment fees)', 'صافي الربح (بعد رسوم الدفع)')}</div>
+                  <div className={cx('text-2xl font-semibold', n(t.net_profit) < 0 ? 'text-red-400' : 'text-emerald-400')}>{usd(t.net_profit)}</div>
+                </div>
+                <div className="text-sm text-ink-300">
+                  {tx('Payment fees', 'رسوم الدفع')}: <span className="font-medium">{usd(t.gateway_costs ?? 0)}</span>
+                  {!!d.gateway_costs?.length && (
+                    <span className="ms-2 text-xs text-ink-400">({d.gateway_costs.map((g) => `${g.method} ${usd(g.cost)}`).join(' · ')})</span>
+                  )}
+                </div>
+                <div className="text-xs text-ink-400 sm:ms-auto">{tx('Fee % per method: Settings → Payments', 'نسبة الرسوم لكل طريقة: الإعدادات ← المدفوعات')}</div>
+              </div>
+            </Card>
+          )}
+
           {n(t.orders) === 0 ? (
             <Card className="mt-4"><div className="py-10 text-center text-sm text-ink-400">{tx('No sales in this period', 'لا مبيعات في هذه الفترة')}</div></Card>
           ) : (
@@ -284,6 +306,7 @@ export default function Profit() {
               </div>
             </>
           )}
+          {range && <FunnelCard from={range.from} to={range.to} />}
         </div>
       )}
     </>
