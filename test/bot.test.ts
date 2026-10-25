@@ -99,7 +99,7 @@ describe('formatting helpers', () => {
   });
 
   it('referral link', () => {
-    expect(referralLink('PlusStoreXBot', 42)).toBe('https://t.me/PlusStoreXBot?start=ref_42');
+    expect(referralLink('MyStoreBot', 42)).toBe('https://t.me/MyStoreBot?start=ref_42');
   });
 });
 
@@ -140,7 +140,7 @@ describe('i18n dictionaries', () => {
   });
 
   it('renders without leftover placeholders for the welcome screen', () => {
-    const html = render(en.welcome, { brand: 'Plus Store X', name: 'Ali', tagline: '', menu: '', links: '' }, resolver(false));
+    const html = render(en.welcome, { brand: 'My Store', name: 'Ali', tagline: '', menu: '', links: '' }, resolver(false));
     expect(html).not.toMatch(/\{[a-z_:]+\}/);
   });
 

@@ -37,7 +37,7 @@ To keep backups longer or shorter, change `BACKUP_RETENTION_DAYS` in the workflo
 2. Unzip it, then decrypt and unpack (Linux / macOS / Git Bash on Windows):
 
 ```bash
-gpg --batch --pinentry-mode loopback --passphrase "YOUR_PASSPHRASE" -d plus-store-x-db-<date>.tar.gz.gpg > backup.tar.gz
+gpg --batch --pinentry-mode loopback --passphrase "YOUR_PASSPHRASE" -d store-db-<date>.tar.gz.gpg > backup.tar.gz
 tar -xzf backup.tar.gz
 ```
 

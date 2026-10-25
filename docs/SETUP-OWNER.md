@@ -46,10 +46,10 @@ Keep every key you create private. Only you need them; the coder never needs you
 
 ## 3. Create your GitHub repository
 
-1. On GitHub → **New repository** → name it e.g. `plus-store-x`, **Private**, *without* README.
+1. On GitHub → **New repository** → name it e.g. `my-store`, **Private**, *without* README.
 2. Ask the coder for their **deploy key** (one line starting with `ssh-ed25519`).
 3. In your repo: **Settings → Deploy keys → Add deploy key** → paste it, and tick **Allow write access**.
-4. Tell the coder your repo name (`your-username/plus-store-x`). From now on, every update the coder releases for you lands in your repo's `main` branch automatically.
+4. Tell the coder your repo name (`your-username/my-store`). From now on, every update the coder releases for you lands in your repo's `main` branch automatically.
 
 > Don't commit to `main` yourself: the coder's updates overwrite it.
 

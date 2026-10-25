@@ -11,7 +11,7 @@ export function db(env: Env): DB {
   if (!client) {
     client = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      global: { headers: { 'x-client-info': 'plus-store-x-worker' } },
+      global: { headers: { 'x-client-info': 'boti-worker' } },
     });
     cache.set(env, client);
   }

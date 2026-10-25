@@ -1,4 +1,4 @@
--- Plus Store X — owner tools: missed searches, product funnel, customer tags, bulk markup,
+-- Boti — owner tools: missed searches, product funnel, customer tags, bulk markup,
 -- net profit (gateway costs) in admin_profit.
 
 -- ── searches that found nothing ──────────────────────────────────────────────

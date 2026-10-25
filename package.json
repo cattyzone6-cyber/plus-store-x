@@ -1,5 +1,5 @@
 {
-  "name": "plus-store-x",
+  "name": "boti",
   "version": "1.0.0",
   "private": true,
   "description": "Telegram digital store bot (multi-provider) on Cloudflare Workers + Supabase, with admin panel and landing page",

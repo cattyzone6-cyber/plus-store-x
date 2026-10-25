@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Each client deployment (branch) only needs to change "name" (and optionally routes).
-  "name": "plus-store-x",
+  "name": "boti",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -26,11 +26,11 @@
   }
 
   // ── Optional (Workers Paid plan) ──────────────────────────────────────────
-  // Create the queue first:  npx wrangler queues create plus-store-x-jobs
+  // Create the queue first:  npx wrangler queues create boti-jobs
   // then uncomment, deploy, and switch "System → Plan" to "paid" in the admin panel.
   // "queues": {
-  //   "producers": [{ "binding": "JOBS", "queue": "plus-store-x-jobs" }],
-  //   "consumers": [{ "queue": "plus-store-x-jobs", "max_batch_size": 10, "max_retries": 3 }]
+  //   "producers": [{ "binding": "JOBS", "queue": "boti-jobs" }],
+  //   "consumers": [{ "queue": "boti-jobs", "max_batch_size": 10, "max_retries": 3 }]
   // }
 
   // ── Secrets (set with `npx wrangler secret put NAME` or in the Cloudflare dashboard) ──

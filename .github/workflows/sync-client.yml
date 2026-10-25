@@ -1,7 +1,7 @@
 # Mirrors a client branch of the coder's repo to that client's own GitHub repo (main).
 # The client's Cloudflare Workers Builds then deploys automatically.
 #
-#   coder repo (GH-ZX/plus-store-x)        client repo (OWNER/plus-store-x)
+#   coder repo (GH-ZX/boti)                client repo (OWNER/<their repo>)
 #   branch client/<name>  ── push ──▶  main  ── Workers Builds ──▶ Cloudflare
 #
 # Configure clients in .github/clients.json and store each client's PRIVATE deploy key

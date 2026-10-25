@@ -270,7 +270,7 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
-    name: 'Plus Store X',
+    name: 'My Store',
     tagline_en: 'Digital Subscription Store',
     tagline_ar: 'متجر الاشتراكات الرقمية',
     logo_url: '/assets/logo.jpg',

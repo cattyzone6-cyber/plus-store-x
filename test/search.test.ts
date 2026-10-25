@@ -42,13 +42,13 @@ describe('inline results', () => {
       group: { id, name_en: 'ChatGPT Plus', name_ar: 'شات جي بي تي بلس', emoji: '🤖', image_url: 'https://x.test/a.png', description_en: null },
       packs: [pack], fromPrice: 13.5, inStock: true,
     } as unknown as GroupView;
-    const out = inlineResults({ groups: [group], packs: [pack] }, 'en', 'PlusStoreXBot', tt, em);
+    const out = inlineResults({ groups: [group], packs: [pack] }, 'en', 'MyStoreBot', tt, em);
     expect(out).toHaveLength(2);
     expect(out[0].id).toBe(`g${id}`);
     expect(new TextEncoder().encode(out[0].id).length).toBeLessThanOrEqual(64);
     expect(out[0].description).toBe('from $13.50 · in stock');
     expect(out[0].thumbnail_url).toBe('https://x.test/a.png');
-    expect(out[0].reply_markup?.inline_keyboard[0][0]).toMatchObject({ url: `https://t.me/PlusStoreXBot?start=g_${id}` });
+    expect(out[0].reply_markup?.inline_keyboard[0][0]).toMatchObject({ url: `https://t.me/MyStoreBot?start=g_${id}` });
     expect(out[1].description).toBe('$2.50 · 4 available');
     const msg = (out[1].input_message_content as { message_text: string }).message_text;
     expect(msg).toContain('<b>CapCut Pro 1M</b>');
