@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Each client deployment (branch) only needs to change "name" (and optionally routes).
-  "name": "plus-store-x",
+  "name": "plus-store-x", // this client's Worker on their Cloudflare: never take main's name
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
