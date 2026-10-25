@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, RefreshCw, PlugZap, Trash2, Pencil, ListTree, BookOpen } from 'lucide-react';
+import { Plus, RefreshCw, PlugZap, Trash2, Pencil, ListTree, Braces, FileJson } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
 import { useTx } from '../lib/i18n';
 import { ago, usd } from '../lib/format';
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loading, NumberInput, PageHeader, Select, Switch, Textarea, useToast } from '../components/ui';
-import { LibraryDialog, type LibrarySpec, type LibraryListing } from '../components/LibraryDialog';
+import { SpecDialog } from '../components/SpecDialog';
 
 interface Kind { kind: string; label: string; defaultBaseUrl: string; credentialFields: { key: string; label: string; secret: boolean }[] }
 interface Provider {
@@ -126,7 +126,8 @@ export default function Providers() {
   const { run, busy } = useAction();
   const toast = useToast();
   const [edit, setEdit] = useState<Provider | null | 'new'>(null);
-  const [library, setLibrary] = useState(false);
+  const [custom, setCustom] = useState(false);
+  const [specOf, setSpecOf] = useState<Provider | null>(null);
 
   if (list.isLoading || kinds.isLoading) return <Loading />;
   if (list.error) return <ErrorBox error={list.error} />;
@@ -136,7 +137,7 @@ export default function Providers() {
     <>
       <PageHeader title={tx('Providers', 'المزوّدون')} sub={tx('Supplier APIs the store buys from. Tokens are stored encrypted.', 'واجهات المزوّدين التي يشتري منها المتجر. تُحفظ التوكنات مشفّرة.')}
         actions={<>
-          <Button onClick={() => setLibrary(true)}><BookOpen className="h-4 w-4" /> {tx('From library', 'من المكتبة')}</Button>
+          <Button onClick={() => setCustom(true)}><Braces className="h-4 w-4" /> {tx('Custom API', 'API مخصّص')}</Button>
           <Button variant="primary" onClick={() => setEdit('new')}><Plus className="h-4 w-4" /> {tx('Add provider', 'إضافة مزوّد')}</Button>
         </>} />
       {providers.length === 0 && <Card><Empty>{tx('No providers yet.', 'لا يوجد مزوّدون بعد.')}</Empty></Card>}
@@ -146,6 +147,7 @@ export default function Providers() {
           return (
             <Card key={p.id} title={<span className="flex flex-wrap items-center gap-2">{p.name} <Badge>{p.kind === 'spec' ? `${String((p.config?.spec as { name?: string } | undefined)?.name ?? 'API')} v${String((p.config?.spec as { version?: number } | undefined)?.version ?? '?')}` : p.kind_label}</Badge> {!p.enabled && <Badge tone="red">{tx('disabled', 'معطّل')}</Badge>}</span>}
               actions={<>
+                {p.kind === 'spec' && <Button size="sm" variant="ghost" onClick={() => setSpecOf(p)} aria-label={tx('Replace API definition', 'استبدال تعريف الـ API')} title={tx('Replace API definition', 'استبدال تعريف الـ API')}><FileJson className="h-3.5 w-3.5" /></Button>}
                 <Button size="sm" variant="ghost" onClick={() => setEdit(p)} aria-label={tx('Edit', 'تعديل')}><Pencil className="h-3.5 w-3.5" /></Button>
                 <Button size="sm" variant="ghost" aria-label={tx('Delete', 'حذف')} onClick={() => { if (confirm(tx(`Delete ${p.name}? Its products are unlinked from the store.`, `حذف ${p.name}؟ ستُفصل منتجاته عن المتجر.`))) void run('del', () => api(`/providers/${p.id}`, { method: 'DELETE' }), { success: tx('Deleted', 'تم الحذف'), invalidate: ['/providers'] }); }}><Trash2 className="h-3.5 w-3.5" /></Button>
               </>}>
@@ -173,32 +175,23 @@ export default function Providers() {
         })}
       </div>
       {edit && <ProviderDialog open onClose={() => setEdit(null)} kinds={kinds.data?.kinds ?? []} provider={edit === 'new' ? null : edit} />}
-      <LibraryDialog open={library} onClose={() => setLibrary(false)} kind="provider" actions={(spec: LibrarySpec, listing: LibraryListing) => {
-        const mine = listing.installed.providers.filter((x) => x.spec_id === spec.id);
-        if (!mine.length) {
-          return (
-            <Button size="sm" variant="primary" disabled={!spec.base_url} loading={busy === `lib${spec.id}`}
-              onClick={async () => {
-                const r = await run(`lib${spec.id}`, () => api<{ provider: Provider }>('/providers', { body: { name: spec.name, kind: 'spec', base_url: spec.base_url, config: { spec } } }),
-                  { success: tx('Added — now paste its API token', 'تمت الإضافة — الصق الآن توكن الـ API'), invalidate: ['/providers', '/library'] });
-                if (r) { setLibrary(false); setEdit(r.provider); }
-              }}>
-              <Plus className="h-3.5 w-3.5" /> {spec.base_url ? tx('Add', 'إضافة') : tx('No base URL in the definition', 'لا يوجد رابط في التعريف')}
-            </Button>
-          );
-        }
-        return mine.map((m) => {
-          const p = providers.find((x) => x.id === m.provider_id);
-          if (!p || m.version >= spec.version) return <Badge key={m.provider_id} tone="green">{tx(`Installed · ${m.name} v${m.version}`, `مثبّت · ${m.name} v${m.version}`)}</Badge>;
-          return (
-            <Button key={m.provider_id} size="sm" variant="primary" loading={busy === `up${m.provider_id}`}
-              onClick={() => void run(`up${m.provider_id}`, () => api(`/providers/${m.provider_id}`, { method: 'PATCH', body: { config: { ...p.config, spec } } }),
-                { success: tx('Updated — the token was kept', 'تم التحديث — بقي التوكن كما هو'), invalidate: ['/providers', '/library'] })}>
-              <RefreshCw className="h-3.5 w-3.5" /> {tx(`Update ${m.name}: v${m.version} → v${spec.version}`, `تحديث ${m.name}: v${m.version} ← v${spec.version}`)}
-            </Button>
-          );
-        });
-      }} />
+      {custom && <SpecDialog open title={tx('Add a custom API provider', 'إضافة مزوّد بـ API مخصّص')} confirmLabel={tx('Add provider', 'إضافة المزوّد')}
+        onClose={() => setCustom(false)}
+        onDone={async (spec) => {
+          if (spec.kind !== 'provider') return void toast(tx('This definition is for a payment method — add it under Settings → Payments.', 'هذا التعريف لطريقة دفع — أضفه من الإعدادات ← المدفوعات.'));
+          if (!spec.base_url) return void toast(tx('The definition has no base_url.', 'لا يوجد base_url في التعريف.'));
+          const r = await run('addspec', () => api<{ provider: Provider }>('/providers', { body: { name: spec.name, kind: 'spec', base_url: spec.base_url, config: { spec } } }),
+            { success: tx('Added — now paste its API token', 'تمت الإضافة — الصق الآن توكن الـ API'), invalidate: ['/providers'] });
+          if (r) { setCustom(false); setEdit(r.provider); }
+        }} />}
+      {specOf && <SpecDialog open initial={specOf.config?.spec} title={tx(`API definition · ${specOf.name}`, `تعريف الـ API · ${specOf.name}`)} confirmLabel={tx('Save definition', 'حفظ التعريف')}
+        onClose={() => setSpecOf(null)}
+        onDone={async (spec) => {
+          if (spec.kind !== 'provider') return void toast(tx('This definition is for a payment method.', 'هذا التعريف لطريقة دفع.'));
+          const ok = await run('repspec', () => api(`/providers/${specOf.id}`, { method: 'PATCH', body: { config: { ...specOf.config, spec } } }),
+            { success: tx('Saved — the token was kept', 'تم الحفظ — بقي التوكن كما هو'), invalidate: ['/providers'] });
+          if (ok) setSpecOf(null);
+        }} />}
     </>
   );
 }

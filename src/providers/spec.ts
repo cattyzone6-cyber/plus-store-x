@@ -7,7 +7,7 @@ import {
   type ProviderSpec, type SpecEndpoint, type SpecVars,
 } from '../lib/spec';
 
-// Provider described by a JSON definition from the coder's library (providers.config.spec).
+// Provider described by a JSON definition pasted by the owner (providers.config.spec).
 // The API token is the provider's normal encrypted api_key.
 
 function specOf(ctx: ProviderContext): ProviderSpec {

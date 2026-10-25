@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildRequest, fillBody, fillTemplate, getPath, hmacSignature, listItems, mapStatus, parseLibrary, parsePath,
+  buildRequest, fillBody, fillTemplate, getPath, hmacSignature, listItems, mapStatus, parsePath,
   requestUrl, toItems, toNumber, validatePaymentSpec, validateProviderSpec, validateSpec, verifyWebhookSignature,
   type ProviderSpec,
 } from '../src/lib/spec';
@@ -160,9 +160,4 @@ describe('validation', () => {
     expect(validatePaymentSpec({ ...noStatus, webhook: { signature: { type: 'none' }, map: { id: '$.id', status: '$.status' } } }).ok).toBe(false);
   });
 
-  it('reads library listings in several shapes', () => {
-    expect(parseLibrary([providerSpec, { nope: 1 }]).map((s) => s.id)).toEqual(['acme']);
-    expect(parseLibrary({ specs: [{ spec: paymentSpec }, { spec: JSON.stringify(providerSpec) }] }).map((s) => s.id)).toEqual(['cryptopay', 'acme']);
-    expect(parseLibrary({ adapters: 'x' })).toEqual([]);
-  });
 });

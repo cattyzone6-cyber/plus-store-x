@@ -1,5 +1,5 @@
-// Custom gateways from the API library (English). Merged into DICTS.en by src/lib/i18n/index.ts.
-export const libraryEn: Record<string, string> = {
+// Custom API gateways (English). Merged into DICTS.en by src/lib/i18n/index.ts.
+export const customApiEn: Record<string, string> = {
   pay_custom_head: '{e:deposit} <b>{name}</b>\n\n{e:deposit} Wallet credit: <b>{credit}</b>\n{fee_line}',
   pay_custom_send: '{e:total} Send exactly: <b><code>{amount}</code> {currency}</b>\n',
   pay_custom_address: '{e:key} Address:\n<code>{address}</code>\n',

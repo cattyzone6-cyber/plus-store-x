@@ -1,4 +1,4 @@
-// API definitions ("specs") from the coder's library (boti.ghawi.app): a provider or a payment
+// API definitions ("specs") pasted by the owner as JSON: a provider or a payment
 // API described as JSON — endpoints, auth and where each value sits in the response — so a
 // new API needs no code. Everything here is pure (no I/O) so it is easy to test.
 
@@ -371,21 +371,4 @@ export function validatePaymentSpec(input: unknown): SpecCheck<PaymentSpec> {
   const r = validateSpec(input);
   if (!r.ok) return r;
   return r.spec.kind === 'payment' ? { ok: true, spec: r.spec } : { ok: false, errors: ['This is a provider definition, not a payment method'] };
-}
-
-/** Library listing → valid specs. Accepts an array, or {specs|adapters|items|library: [...]}, items being specs or {spec}. */
-export function parseLibrary(body: unknown): ApiSpec[] {
-  const arr = Array.isArray(body) ? body
-    : isObj(body) ? (body.specs ?? body.adapters ?? body.items ?? body.library ?? []) : [];
-  if (!Array.isArray(arr)) return [];
-  const out: ApiSpec[] = [];
-  for (const it of arr) {
-    let cand: unknown = isObj(it) && it.spec !== undefined ? it.spec : it;
-    if (typeof cand === 'string') {
-      try { cand = JSON.parse(cand); } catch { continue; }
-    }
-    const r = validateSpec(cand);
-    if (r.ok) out.push(r.spec);
-  }
-  return out;
 }

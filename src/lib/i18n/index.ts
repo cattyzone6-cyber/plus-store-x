@@ -14,14 +14,14 @@ import { salesEn } from './sales_en';
 import { salesAr } from './sales_ar';
 import { salesbEn } from './salesb_en';
 import { salesbAr } from './salesb_ar';
-import { libraryEn } from './library_en';
-import { libraryAr } from './library_ar';
+import { customApiEn } from './customapi_en';
+import { customApiAr } from './customapi_ar';
 import type { EmojiResolver } from '../emoji';
 
 export type TextKey = keyof typeof en;
 export const DICTS: Record<Lang, Record<string, string>> = {
-  en: { ...libraryEn, ...salesEn, ...ownerEn, ...salesbEn, ...customerEn, ...safetyEn, ...payEn, ...en },
-  ar: { ...libraryAr, ...salesAr, ...ownerAr, ...salesbAr, ...customerAr, ...safetyAr, ...payAr, ...ar },
+  en: { ...customApiEn, ...salesEn, ...ownerEn, ...salesbEn, ...customerEn, ...safetyEn, ...payEn, ...en },
+  ar: { ...customApiAr, ...salesAr, ...ownerAr, ...salesbAr, ...customerAr, ...safetyAr, ...payAr, ...ar },
 };
 
 /**

@@ -14,7 +14,7 @@ import { configRoutes, emojiPreview } from './config';
 import { profitRoutes } from './profit';
 import { salesRoutes } from './sales';
 import { ownerRoutes } from './owner';
-import { libraryRoutes } from './library';
+import { customApiRoutes } from './customApi';
 
 export const adminApi = new Hono<AdminEnv>();
 
@@ -55,7 +55,7 @@ adminApi.route('/', dashboardRoutes);
 adminApi.route('/', profitRoutes);
 adminApi.route('/', salesRoutes);
 adminApi.route('/', ownerRoutes);
-adminApi.route('/', libraryRoutes);
+adminApi.route('/', customApiRoutes);
 adminApi.route('/', providerRoutes);
 adminApi.route('/', catalogRoutes);
 adminApi.route('/', bundleRoutes);

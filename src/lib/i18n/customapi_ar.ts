@@ -1,5 +1,5 @@
-// Custom gateways from the API library (Arabic). Merged into DICTS.ar by src/lib/i18n/index.ts.
-export const libraryAr: Record<string, string> = {
+// Custom API gateways (Arabic). Merged into DICTS.ar by src/lib/i18n/index.ts.
+export const customApiAr: Record<string, string> = {
   pay_custom_head: '{e:deposit} <b>{name}</b>\n\n{e:deposit} الرصيد المضاف: <b>{credit}</b>\n{fee_line}',
   pay_custom_send: '{e:total} أرسل بالضبط: <b><code>{amount}</code> {currency}</b>\n',
   pay_custom_address: '{e:key} العنوان:\n<code>{address}</code>\n',

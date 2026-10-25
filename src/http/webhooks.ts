@@ -88,7 +88,7 @@ paymentWebhooks.post('/binance-pay', async (c) => {
   return c.json({ returnCode: 'SUCCESS', returnMessage: null });
 });
 
-// ── Custom gateways (API library) ────────────────────────────────────────────
+// ── Custom gateways (pasted API definitions) ────────────────────────────────────────────
 // A valid signature lets us trust the body's status. Without one (type "none" or no secret
 // saved) the body only triggers a re-check through the gateway's status endpoint.
 paymentWebhooks.post('/custom/:id', async (c) => {

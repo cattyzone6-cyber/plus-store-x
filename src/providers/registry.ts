@@ -12,7 +12,7 @@ export const ADAPTERS: Record<string, ProviderAdapter> = {
   [ventebot.kind]: ventebot,
   [canboso.kind]: canboso,
   [dantehub.kind]: dantehub,
-  [specProvider.kind]: specProvider, // any API described in the library (providers.config.spec)
+  [specProvider.kind]: specProvider, // any API described by a pasted JSON definition (providers.config.spec)
 };
 
 export function getAdapter(kind: string): ProviderAdapter {

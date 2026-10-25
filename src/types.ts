@@ -298,7 +298,7 @@ export interface OrderRow {
   updated_at: string;
 }
 
-/** c_<id> = a custom gateway from the API library (Settings → Payments → Custom gateways) */
+/** c_<id> = a custom gateway from a pasted API definition (Settings → Payments → Custom gateways) */
 export type DepositMethod = 'binance_pay' | 'binance_id' | 'nowpayments' | 'shamcash' | 'admin' | `c_${string}`;
 export type DepositStatus = 'pending' | 'confirming' | 'paid' | 'expired' | 'rejected' | 'cancelled' | 'failed';
 

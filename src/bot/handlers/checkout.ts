@@ -238,7 +238,7 @@ export async function showCheckout(ctx: BotContext, order: OrderRow): Promise<vo
   await show(ctx, html, kb);
 }
 
-/** Button for a payment method: custom gateways (API library) show their own name. */
+/** Button for a payment method: custom gateways (pasted API definitions) show their own name. */
 export function methodButton(ctx: BotContext, keyPrefix: 'method' | 'pay_with', method: DepositMethod, data: string): InlineButton {
   if (customIdOf(method)) return button({ text: methodName(ctx.st.s, ctx.st.user.lang, method), emoji: 'deposit', data }, ctx.st.em);
   return btn(ctx, `${keyPrefix}_${method}`, data, methodEmoji(method));

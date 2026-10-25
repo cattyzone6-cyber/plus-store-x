@@ -147,7 +147,7 @@ export interface AppSettings {
       instructions_en: string;
       instructions_ar: string;
     };
-    /** gateways run from API definitions (library / pasted JSON); deposits use method c_<id> */
+    /** gateways run from API definitions (JSON) pasted by the owner; deposits use method c_<id> */
     custom: CustomGatewayConfig[];
     nowpayments: {
       enabled: boolean;
@@ -220,8 +220,6 @@ export interface AppSettings {
     broadcast_batch_paid: number;
     /** admins with a verified authenticator must pass two-factor sign-in */
     require_2fa: boolean;
-    /** the coder's API library (boti.ghawi.app); the key is the secret library_key or env LIBRARY_KEY */
-    library_url: string;
   };
   support: {
     hours_en: string;
@@ -401,7 +399,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     broadcast_batch_free: 25,
     broadcast_batch_paid: 400,
     require_2fa: false,
-    library_url: 'https://boti.ghawi.app/api/library',
   },
   support: {
     hours_en: '',
@@ -514,7 +511,6 @@ export const SECRET_KEYS = [
   'binance_api_secret',
   'nowpayments_api_key',
   'nowpayments_ipn_secret',
-  'library_key',
 ] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 /** per custom gateway (id = CustomGatewayConfig.id) */
