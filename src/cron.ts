@@ -8,6 +8,9 @@ import { continueBroadcasts } from './services/broadcast';
 import { finishDueGiveaways } from './services/giveaways';
 import { notifyAdmins } from './services/notify';
 import { runAlerts } from './services/alerts';
+import { askForRatings } from './services/ratings';
+import { runFavoriteAlerts } from './services/favorites';
+import { runDailySummary } from './services/dailySummary';
 
 /** Returns true (and records the run) when `key` has not run for `minutes`. */
 async function due(app: AppCtx, key: string, minutes: number, now: Date): Promise<boolean> {
@@ -37,9 +40,15 @@ export const CRON_STEPS: Record<string, (app: AppCtx, now: Date) => Promise<unkn
     await expireDeposits(app);
   },
   reminders: (app) => remindPendingDeposits(app),
+  summary: (app, now) => runDailySummary(app, now), // owner's nightly Telegram summary
   broadcasts: (app) => continueBroadcasts(app), // free plan; paid plan re-enqueues itself
   sync: (app) => syncDueProviders(app),
   alerts: (app) => runAlerts(app),
+  // "how was your order?" a day after delivery; every 10 minutes is plenty
+  ratings: async (app, now) => { if (now.getUTCMinutes() % 10 === 0) await askForRatings(app); },
+  favorites: async (app, now) => { // price drops on saved favorites, every 10 minutes
+    if (await due(app, 'favorites', 10, now)) await runFavoriteAlerts(app);
+  },
   slow: async (app, now) => {
     if (await due(app, 'balances', 30, now)) await checkProviderBalances(app);
     if (await due(app, 'giveaways', 5, now)) await finishDueGiveaways(app);

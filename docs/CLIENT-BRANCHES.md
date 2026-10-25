@@ -1,6 +1,6 @@
 # Client branches: one codebase, many stores
 
-This guide is for the coder (repo `GH-ZX/plus-store-x`, private).
+This guide is for the coder (repo `GH-ZX/boti`, private).
 
 ## Branch model
 
@@ -17,7 +17,7 @@ client/owner2        main + owner2-specific changes
 - Branding, texts, providers, payments and features are **settings in the admin panel**, not code. Most clients never need code changes.
 
 ```
-GH-ZX/plus-store-x                      OWNER/plus-store-x            Cloudflare (owner)
+GH-ZX/boti                              OWNER/<their repo>            Cloudflare (owner)
 ┌──────────────────┐   git push   ┌──────────────────┐  sync action  ┌──────────────┐  auto  ┌────────────┐
 │ main             │─── merge ───▶│ client/owner1    │──────────────▶│ main         │───────▶│ Worker     │
 └──────────────────┘              └──────────────────┘   (force)     └──────────────┘ deploy └────────────┘
@@ -42,7 +42,7 @@ git push
 
 After the push:
 
-1. **Sync client repo** force-pushes `client/owner1` to `OWNER/plus-store-x@main`. The client's `main` always equals your branch exactly.
+1. **Sync client repo** force-pushes `client/owner1` to `OWNER/<their repo>@main`. The client's `main` always equals your branch exactly.
 2. The client's Cloudflare **Workers Builds** runs `npm run build` and `npx wrangler deploy`.
 3. If the update contains new files in `supabase/migrations/`, the client's **Database migrations** Action applies them. This needs the client's Supabase secrets to be set (see [SETUP-OWNER.md](SETUP-OWNER.md) step 2.3). Otherwise they paste the new SQL files by hand.
 
@@ -64,12 +64,12 @@ To ship the same release to every client, repeat the merge for each `client/*` b
 2. **Generate a deploy key pair** (one per client):
 
    ```bash
-   ssh-keygen -t ed25519 -C "plus-store-x deploy <name>" -f deploy_<name> -N ""
+   ssh-keygen -t ed25519 -C "boti deploy <name>" -f deploy_<name> -N ""
    ```
 
 3. **Public key → the client.** The client adds `deploy_<name>.pub` to *their* repo under **Settings → Deploy keys**, with **Allow write access**.
 
-4. **Private key → your repo secret.** In `GH-ZX/plus-store-x` → **Settings → Secrets and variables → Actions → New repository secret**:
+4. **Private key → your repo secret.** In `GH-ZX/boti` → **Settings → Secrets and variables → Actions → New repository secret**:
    - name: `DEPLOY_KEY_<NAME>` (e.g. `DEPLOY_KEY_OWNER1`)
    - value: the full contents of `deploy_<name>` (the private key, including the BEGIN/END lines)
 
@@ -81,7 +81,7 @@ To ship the same release to every client, repeat the merge for each `client/*` b
    {
      "name": "owner1",
      "branch": "client/owner1",
-     "repo": "OWNER_GITHUB/plus-store-x",
+     "repo": "OWNER_GITHUB/<their repo>",
      "deploy_key_secret": "DEPLOY_KEY_OWNER1"
    }
    ```

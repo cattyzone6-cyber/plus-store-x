@@ -22,7 +22,7 @@ const secretCache = new Map<string, Promise<string>>();
 function internalSecret(env: Env): Promise<string> {
   let s = secretCache.get(env.ENCRYPTION_KEY);
   if (!s) {
-    s = sha256Hex(`plus-store-x:internal:${env.ENCRYPTION_KEY}`);
+    s = sha256Hex(`boti:internal:${env.ENCRYPTION_KEY}`);
     secretCache.set(env.ENCRYPTION_KEY, s);
   }
   return s;

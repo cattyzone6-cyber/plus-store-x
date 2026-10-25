@@ -5,12 +5,13 @@ import { useApi, type Paged } from '../lib/hooks';
 import { useTx } from '../lib/i18n';
 import { usd, dt, ago } from '../lib/format';
 import { Badge, Card, ErrorBox, Input, Loading, PageHeader, Pagination, Select, Table } from '../components/ui';
+import { TagBadges, useTagOptions } from '../components/UserTags';
 
 export interface User {
   id: number; username: string | null; first_name: string | null; last_name: string | null; lang: string; balance: number; points: number;
   referrer_id: number | null; referral_earned: number; referrals_count: number; discount_percent: number; total_spent: number;
   total_deposited: number; orders_count: number; is_banned: boolean; ban_reason: string | null; blocked_bot: boolean;
-  note: string | null; joined_at: string; last_seen_at: string;
+  note: string | null; joined_at: string; last_seen_at: string; tags?: string[];
 }
 
 export default function Users() {
@@ -19,7 +20,9 @@ export default function Users() {
   const [sort, setSort] = useState('joined_at');
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState(1);
-  const list = useApi<Paged<User>>(`/users${qs({ q, sort, page, limit: 30, banned: filter === 'banned' ? 'true' : undefined, with_balance: filter === 'balance' ? 'true' : undefined })}`);
+  const [tag, setTag] = useState('');
+  const tagOptions = useTagOptions();
+  const list = useApi<Paged<User>>(`/users${qs({ q, sort, page, limit: 30, banned: filter === 'banned' ? 'true' : undefined, with_balance: filter === 'balance' ? 'true' : undefined, tag })}`);
 
   return (
     <>
@@ -33,6 +36,7 @@ export default function Users() {
               { value: 'balance', label: tx('Highest balance', 'الأعلى رصيداً') }, { value: 'orders_count', label: tx('Most orders', 'الأكثر طلبات') },
             ]} />
             <Select className="sm:max-w-[180px]" value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); }} options={[{ value: '', label: tx('Everyone', 'الجميع') }, { value: 'balance', label: tx('With balance', 'لديهم رصيد') }, { value: 'banned', label: tx('Banned', 'محظورون') }]} />
+            <Select className="sm:max-w-[160px]" value={tag} onChange={(e) => { setTag(e.target.value); setPage(1); }} options={[{ value: '', label: tx('Any tag', 'أي وسم') }, ...tagOptions.map((t) => ({ value: t, label: `🏷 ${t}` }))]} />
           </div>
         </div>
         {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : (
@@ -43,7 +47,7 @@ export default function Users() {
                   <td className="td max-w-[220px]">
                     <Link to={`/users/${u.id}`} className="block truncate hover:text-gold">{[u.first_name, u.last_name].filter(Boolean).join(' ') || u.id}</Link>
                     <div className="truncate text-xs text-ink-400" dir="ltr">{u.username ? `@${u.username} · ` : ''}{u.id}</div>
-                    <div className="flex gap-1">{u.is_banned && <Badge tone="red">{tx('banned', 'محظور')}</Badge>}{u.blocked_bot && <Badge>{tx('blocked bot', 'حظر البوت')}</Badge>}{u.discount_percent > 0 && <Badge tone="gold"><span dir="ltr">−{u.discount_percent}%</span></Badge>}</div>
+                    <div className="flex gap-1">{u.is_banned && <Badge tone="red">{tx('banned', 'محظور')}</Badge>}{u.blocked_bot && <Badge>{tx('blocked bot', 'حظر البوت')}</Badge>}{u.discount_percent > 0 && <Badge tone="gold"><span dir="ltr">−{u.discount_percent}%</span></Badge>}{(u as { is_reseller?: boolean }).is_reseller && <Badge tone="gold">🏷 {tx('reseller', 'موزّع')}</Badge>}<TagBadges tags={u.tags} /></div>
                   </td>
                   <td className="td">{usd(u.balance)}</td>
                   <td className="td">{usd(u.total_spent)}</td>

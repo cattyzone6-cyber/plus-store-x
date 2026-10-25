@@ -20,8 +20,25 @@ const COIN_ALIASES: Record<string, string> = { usdtbep20: 'usdtbsc', usdtbnb: 'u
 
 /** NOWPayments coin code: lowercase letters/digits only ("USDT BSC" → "usdtbsc"); empty → USDT BEP20. */
 export function payCurrency(s: AppSettings): string {
-  const code = (s.payments.nowpayments.pay_currency ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  return COIN_ALIASES[code] ?? (code || 'usdtbsc');
+  return normaliseCoin(s.payments.nowpayments.pay_currency) || 'usdtbsc';
+}
+
+export function normaliseCoin(raw: string | null | undefined): string {
+  const code = (raw ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return COIN_ALIASES[code] ?? code;
+}
+
+/** Customer-facing names of the coins offered in the panel. */
+export const COIN_LABELS: Record<string, string> = {
+  usdtbsc: 'USDT · BEP20 (BNB Smart Chain)', usdttrc20: 'USDT · TRC20 (Tron)', usdtton: 'USDT · TON',
+  usdtsol: 'USDT · Solana', usdtmatic: 'USDT · Polygon', usdterc20: 'USDT · ERC20 (Ethereum)',
+};
+
+/** Coins the customer can pick, first = default; falls back to the legacy single coin. */
+export function enabledCoins(s: AppSettings): string[] {
+  const list = (s.payments.nowpayments.coins ?? []).map(normaliseCoin).filter(Boolean);
+  const unique = [...new Set(list)];
+  return unique.length ? unique : [payCurrency(s)];
 }
 
 /** Recursively sort object keys (NOWPayments signs the key-sorted JSON). */
@@ -82,7 +99,9 @@ async function create(app: AppCtx, s: AppSettings, input: GatewayInput): Promise
   const key = await apiKey(env);
   const hook = baseUrl(s);
   const gross = grossAmount(d);
-  const coin = payCurrency(s);
+  const coins = enabledCoins(s);
+  const picked = normaliseCoin(input.coin);
+  const coin = picked && coins.includes(picked) ? picked : coins[0];
 
   const p = await fetchJson<NowPayment>(`${apiBase(s)}/payment`, {
     method: 'POST',
@@ -105,7 +124,7 @@ async function create(app: AppCtx, s: AppSettings, input: GatewayInput): Promise
     pay_amount: Number(p.pay_amount),
     pay_currency: (p.pay_currency ?? coin).toUpperCase(),
     ...(expires && !isNaN(expires.getTime()) && d.expires_at && expires < new Date(d.expires_at) ? { expires_at: expires.toISOString() } : {}),
-    meta: { ...d.meta, network: p.network ?? null, payin_extra_id: p.payin_extra_id ?? null },
+    meta: { ...d.meta, coin, network: p.network ?? null, payin_extra_id: p.payin_extra_id ?? null },
   });
 
   const em = await getEmojiResolver(env, s);

@@ -13,6 +13,10 @@ import {
   showGiveaway, showGiveaways, showReplaceList, showReplaceOrder, showSupport,
 } from './handlers/engagement';
 import { askSearch, runSearch } from './handlers/search';
+import { onRateCallback, onRatingComment, showBestSellers } from './handlers/sales';
+import { askBuyBundle, onToggleFavorite, payBundle, showBundle, showBundles, showFavorites } from './handlers/bundles';
+import { endSupportChat, onSupportChatMessage, showFaq, showFaqAnswer, startSupportChat } from './handlers/customer';
+import { CHAT_TTL_MS } from '../services/customer';
 import { cmdAdmin, cmdEmoji, cmdSetEmoji, isAdminState, onAdminCallback, onAdminMessage } from './admin';
 import { onAdminNav, showAdminHome } from './adminHome';
 import { checkForceJoin } from './forceJoin';
@@ -48,6 +52,8 @@ export async function onCallback(ctx: BotContext, data: string, botUsername: str
     case 'so': return showProduct(ctx, a); // sold-out products open too ("notify me" button)
     case 'na': return onToggleNotifyMe(ctx, a);
     case 'srch': return askSearch(ctx);
+    case 'bs': return showBestSellers(ctx);
+    case 'rt': return onRateCallback(ctx, a, b);
     case 'g': return showGroup(ctx, a);
     case 'p': return showProduct(ctx, a);
     case 'b': return startBuy(ctx, a);
@@ -55,7 +61,7 @@ export async function onCallback(ctx: BotContext, data: string, botUsername: str
     case 'qc': return askCustomQty(ctx, a);
     case 'inp': return onInputOption(ctx, Number(a));
     case 'buy': return payWithWallet(ctx, Number(a));
-    case 'pay': return payWithGateway(ctx, Number(a), (b as DepositMethod) || null);
+    case 'pay': return payWithGateway(ctx, Number(a), (b as DepositMethod) || null, c);
     case 'promo': return askPromo(ctx, Number(a));
     case 'ck': return reopenCheckout(ctx, Number(a));
     case 'cancel': return cancelCheckout(ctx, Number(a), false);
@@ -65,8 +71,9 @@ export async function onCallback(ctx: BotContext, data: string, botUsername: str
       if (!a) return showDepositMenu(ctx);
       if (a === 'f') return showMethods(ctx);
       if (a === 'm') return showAmounts(ctx, b as DepositMethod);
-      if (a === 'a') return startDeposit(ctx, b as DepositMethod, Number(c));
-      if (a === 'c') return askCustomAmount(ctx, b as DepositMethod);
+      if (a === 'n') return showAmounts(ctx, 'nowpayments', b);
+      if (a === 'a') return startDeposit(ctx, b as DepositMethod, Number(c), parts[4]);
+      if (a === 'c') return askCustomAmount(ctx, b as DepositMethod, c);
       if (a === 'o') return payWithGateway(ctx, Number(b), null);
       if (a === 'check') return onCheckDeposit(ctx, b);
       if (a === 'x') return onCancelDeposit(ctx, b);
@@ -74,6 +81,12 @@ export async function onCallback(ctx: BotContext, data: string, botUsername: str
       return answer(ctx);
 
     case 'prof': return showProfile(ctx);
+    case 'bnl': return showBundles(ctx);
+    case 'bn': return showBundle(ctx, a);
+    case 'bnb': return askBuyBundle(ctx, a);
+    case 'bnp': return payBundle(ctx, a, Number(b), c);
+    case 'fav': return onToggleFavorite(ctx, a);
+    case 'favs': return showFavorites(ctx);
     case 'al': return onToggleAlerts(ctx, () => showProfile(ctx));
     case 'orders': return showOrders(ctx, Number(a) || 0);
     case 'o': return showOrder(ctx, Number(a));
@@ -91,7 +104,12 @@ export async function onCallback(ctx: BotContext, data: string, botUsername: str
     case 'gw':
       if (a === 'j') return onJoinGiveaway(ctx, b);
       return a && UUID.test(a) ? showGiveaway(ctx, a) : showGiveaways(ctx);
-    case 'sup': return a === 't' ? askTicket(ctx) : showSupport(ctx);
+    case 'sup':
+      if (a === 't') return askTicket(ctx);
+      if (a === 'c') return startSupportChat(ctx);
+      if (a === 'cx') return endSupportChat(ctx);
+      return showSupport(ctx);
+    case 'faq': return a ? showFaqAnswer(ctx, Number(a)) : showFaq(ctx);
     case 'rep':
       if (a === 'r') return askReplaceDescription(ctx, Number(b), 'replacement');
       if (a === 'f') return askReplaceDescription(ctx, Number(b), 'refund');
@@ -132,6 +150,7 @@ export async function onCommand(ctx: BotContext, command: string, arg: string, b
     case 'api': return showApi(ctx);
     case 'replace': return showReplaceList(ctx);
     case 'support': case 'help': return showSupport(ctx);
+    case 'faq': return showFaq(ctx);
     case 'freebies': return showFreebies(ctx);
     case 'lang': case 'language': return showLanguagePicker(ctx);
     case 'cancel': return void (await ctx.reply(tr(ctx, 'state_cancelled'), { parse_mode: 'HTML' }));
@@ -209,7 +228,8 @@ export async function onMessage(ctx: BotContext): Promise<void> {
   }
 
   // admins can drop custom emoji anytime with /emoji in the caption — handled by commands
-  if (!st || (st.at && Date.now() - st.at > STATE_TTL_MS)) {
+  const ttl = st?.kind === 'await_support_chat' ? CHAT_TTL_MS : STATE_TTL_MS;
+  if (!st || (st.at && Date.now() - st.at > ttl)) {
     if (st) await setState(ctx, null);
     return showHome(ctx, { forceNew: true });
   }
@@ -225,9 +245,13 @@ export async function onMessage(ctx: BotContext): Promise<void> {
     case 'await_deposit_amount': return text ? onDepositAmountText(ctx, text, data) : void 0;
     case 'await_proof':
       if (!photoId && !text) return void (await ctx.reply(tr(ctx, 'deposit_proof_prompt'), { parse_mode: 'HTML' }));
-      return onProof(ctx, data, { fileId: photoId, text: text || undefined });
+      return onProof(ctx, data, { fileId: photoId, fileUniqueId: msg.photo?.length ? msg.photo[msg.photo.length - 1].file_unique_id : msg.document?.file_unique_id, text: text || undefined });
     case 'await_redeem': return text ? onRedeemText(ctx, text) : void 0;
     case 'await_search': return text ? runSearch(ctx, text) : void 0;
+    case 'await_rating_comment': return text ? onRatingComment(ctx, text, data) : void 0;
+    case 'await_support_chat':
+      if (!text && !photoId) return;
+      return onSupportChatMessage(ctx, { text: text || undefined, fileId: msg.photo?.length ? photoId : undefined });
     case 'await_ticket':
       if (!text && !photoId) return;
       return onTicketMessage(ctx, 'support', undefined, { text: text || undefined, fileId: photoId });

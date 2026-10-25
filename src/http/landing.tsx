@@ -6,6 +6,7 @@ import type { CategoryRow, Lang } from '../types';
 import { getSettings, baseUrl, type AppSettings } from '../lib/settings';
 import { db, must } from '../lib/db';
 import { activeGroups, listAllProducts, productCounts } from '../services/catalog';
+import { publicReviews, type PublicReview } from '../services/ratings';
 import { fmtUsd } from '../lib/money';
 import { pick } from '../lib/i18n';
 
@@ -74,6 +75,8 @@ interface Data {
   shelves: Shelf[];
   featured: Featured[];
   products: number;
+  /** approved 4–5 star reviews (settings.sales.show_reviews) */
+  reviews?: PublicReview[];
 }
 
 async function loadData(env: Env, s: AppSettings, lang: Lang): Promise<Data> {
@@ -185,6 +188,8 @@ const UI = {
     wallet: 'Wallet',
     sec_why: 'Why it works',
     why_title: 'Built so you never chase a seller.',
+    sec_reviews: 'Reviews',
+    reviews_title: 'What customers say.',
     sec_faq: 'Questions',
     faq_title: 'Before you ask.',
     final_title: 'Your next subscription is one message away.',
@@ -233,6 +238,8 @@ const UI = {
     wallet: 'المحفظة',
     sec_why: 'لماذا نحن',
     why_title: 'صُمّم كي لا تلاحق أي بائع.',
+    sec_reviews: 'التقييمات',
+    reviews_title: 'ماذا يقول الزبائن.',
     sec_faq: 'أسئلة',
     faq_title: 'قبل أن تسأل.',
     final_title: 'اشتراكك القادم على بُعد رسالة.',
@@ -943,6 +950,26 @@ function Page(props: { s: AppSettings; lang: Lang; data: Data; origin: string })
             </section>
           )}
 
+          {(props.data.reviews?.length ?? 0) > 0 && (
+            <section class="rule" id="reviews" aria-labelledby="reviews-title">
+              <div class="wrap split">
+                <div>
+                  <p class="label"><b>{num()}</b>{ui.sec_reviews}</p>
+                  <h2 id="reviews-title">{ui.reviews_title}</h2>
+                </div>
+                <ul class="feats">
+                  {props.data.reviews!.map((r) => (
+                    <li>
+                      <span class="em" aria-hidden="true">{'★'.repeat(r.stars)}</span>
+                      <b>{r.name} · {lang === 'ar' && r.product_ar ? r.product_ar : r.product}</b>
+                      {r.comment ? <p>“{r.comment}”</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          )}
+
           {faq.length > 0 && (
             <section class="rule" id="faq" aria-labelledby="faq-title">
               <div class="wrap split">
@@ -1008,7 +1035,8 @@ async function render(c: Context<HonoEnv>, forced?: Lang) {
     return c.redirect(bot === '#' ? '/admin/' : bot, 302);
   }
   const lang = langOf(c, forced);
-  const data = await loadData(c.env, s, lang);
+  const [data, reviews] = await Promise.all([loadData(c.env, s, lang), s.sales.show_reviews ? publicReviews(c.env, 6) : Promise.resolve([])]);
+  data.reviews = reviews;
   const origin = baseUrl(s, c.req.raw);
   const body = await (<Page s={s} lang={lang} data={data} origin={origin} />).toString();
   return c.html(`<!doctype html>${body}`, 200, { 'Cache-Control': CACHE });

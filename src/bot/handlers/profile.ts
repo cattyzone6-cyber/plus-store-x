@@ -11,6 +11,16 @@ import { randomToken, sha256Hex } from '../../lib/crypto';
 import { baseUrl } from '../../lib/settings';
 import { button, type InlineKeyboard } from '../../lib/telegram';
 import type { OrderRow, UserRow } from '../../types';
+import { copyButtonRows, etaMinutes, etaText } from '../../services/customer';
+import { levelBlock } from './sales';
+
+/** Level + progress to the next level; a personal discount bigger than the level keeps its own line. */
+function levelText(ctx: BotContext, u: UserRow, discount: number): string {
+  const block = levelBlock(ctx, u);
+  const levelPercent = Math.max(0, ...(ctx.st.s.pricing.discount_levels ?? []).filter((l) => Number(u.total_spent) >= l.min_spent).map((l) => l.percent));
+  const own = discount > 0 && (!block || discount > levelPercent) ? tr(ctx, 'profile_discount_line', { percent: discount }) : '';
+  return own + (block ? `${block}\n` : ''); // profile_discount_line ends with its own newline
+}
 
 async function freshUser(ctx: BotContext): Promise<UserRow> {
   const u = (await getUser(ctx.st.env, ctx.st.user.id)) ?? ctx.st.user;
@@ -43,7 +53,7 @@ export async function showProfile(ctx: BotContext): Promise<void> {
     spent: fmtUsd(u.total_spent),
     deposited: fmtUsd(u.total_deposited),
     referral_block: raw(s.features.referrals ? tr(ctx, 'profile_referral_block', { percent: s.referral.percent, invited: u.referrals_count, earned: fmtUsd(u.referral_earned) }) : ''),
-    discount_line: raw(discount > 0 ? tr(ctx, 'profile_discount_line', { percent: discount }) : ''),
+    discount_line: raw((u.is_reseller ? tr(ctx, 'profile_reseller_line') : '') + (u.is_reseller ? '' : levelText(ctx, u, discount))),
     latest: raw(latest.length
       ? latest.map((o) => tr(ctx, 'profile_order_line', { status: STATUS_EMOJI[o.status], code: o.code, product: truncate(o.product_name, 30), total: fmtUsd(o.total) })).join('\n')
       : tr(ctx, 'profile_no_orders')),
@@ -58,7 +68,7 @@ export async function showProfile(ctx: BotContext): Promise<void> {
   if (s.features.redeem_codes) row3.push(btn(ctx, 'btn_redeem', 'redeem', 'redeem', 'primary'));
   if (s.features.giveaways) row3.push(btn(ctx, 'btn_giveaways', 'gw', 'giveaways', 'primary'));
   if (row3.length) kb.push(row3);
-  kb.push([btn(ctx, 'btn_my_orders', 'orders:0', 'orders')]);
+  kb.push([btn(ctx, 'btn_my_orders', 'orders:0', 'orders'), button({ text: tr(ctx, 'btn_favorites'), fallbackEmoji: '⭐', data: 'favs', style: 'primary' }, ctx.st.em)]);
   const row4 = [];
   if (s.features.reseller_api) row4.push(btn(ctx, 'btn_api', 'api', 'api'));
   if (s.features.replacements) row4.push(btn(ctx, 'btn_replace', 'rep', 'replace'));
@@ -86,7 +96,7 @@ export async function showOrders(ctx: BotContext, page: number): Promise<void> {
     return;
   }
   const kb: InlineKeyboard = list.map((o) => [
-    button({ text: truncate(`${STATUS_EMOJI[o.status]} ${o.product_name} · ${fmtUsd(o.total)}`, 60), data: cb('o', o.id) }, ctx.st.em),
+    button({ text: truncate(`${STATUS_EMOJI[o.status]} ${o.product_name} · ${fmtUsd(o.total)}${o.ends_at ? ` · ${tr(ctx, 'order_list_ends', { end: fmtDate(o.ends_at, ctx.st.user.lang) })}` : ''}`, 64), data: cb('o', o.id) }, ctx.st.em),
   ]);
   const nav = [];
   if (page > 0) nav.push(btn(ctx, 'btn_prev', cb('orders', page - 1), 'back'));
@@ -113,6 +123,17 @@ export async function showOrder(ctx: BotContext, id: number): Promise<void> {
       ? tr(ctx, 'order_warranty_until', { until: fmtDate(o.warranty_until, lang) })
       : tr(ctx, 'order_warranty_expired');
   }
+  // subscription dates (start · end / lifetime) and, while waiting, the usual delivery time
+  if (o.delivered_at) {
+    const lifetime = o.ends_at == null && /lifetime|مدى الحياة/i.test(o.product_name);
+    const dates = o.ends_at
+      ? tr(ctx, 'order_dates_line', { start: fmtDate(o.delivered_at, lang), end: fmtDate(o.ends_at, lang) })
+      : lifetime ? tr(ctx, 'order_dates_lifetime', { start: fmtDate(o.delivered_at, lang) }) : '';
+    if (dates) warranty = warranty ? `${dates}\n${warranty}` : dates;
+  } else {
+    const eta = await etaMinutes(ctx.st.env, o).catch(() => null);
+    if (eta) warranty = tr(ctx, 'order_eta_line', { eta: etaText(lang, eta) });
+  }
   let items = '';
   if (o.delivery?.length) {
     const body = o.delivery.map((i) => `${em.html('key')} <code>${escapeHtml(i)}</code>`).join('\n');
@@ -130,7 +151,7 @@ export async function showOrder(ctx: BotContext, id: number): Promise<void> {
     items: raw(items ? `\n\n${tr(ctx, 'order_items_title')}\n${items}` : ''),
   });
 
-  const kb: InlineKeyboard = [];
+  const kb: InlineKeyboard = items && o.delivery?.length ? copyButtonRows(s, lang, o.delivery) : [];
   if (o.delivery?.length && s.features.download_txt) kb.push([btn(ctx, 'btn_download_txt', cb('txt', o.id), 'download', 'primary')]);
   if (s.features.replacements && isActiveOrderForWarranty(o)) kb.push([btn(ctx, 'btn_request_replacement', cb('rep', o.id), 'replace')]);
   kb.push(backHomeRow(ctx, 'orders:0'));

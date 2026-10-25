@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import type { AppCtx, Env } from '../env';
 import type { DepositRow } from '../types';
-import { getSecret } from '../lib/settings';
+import { customSecretKey, getSecret, getSettings } from '../lib/settings';
+import { mapFields, SPEC_ID_RE, verifyWebhookSignature } from '../lib/spec';
+import { customCheckResult, customConfig, customSpec } from '../payments/custom';
 import { db, must } from '../lib/db';
 import { verifyNowpaymentsSignature, mapNowStatus, type NowPayment } from '../payments/nowpayments';
 import { verifyBinancePayWebhook, parseBinancePayWebhook, type BinancePayWebhook } from '../payments/binancePay';
@@ -84,4 +86,51 @@ paymentWebhooks.post('/binance-pay', async (c) => {
     app.waitUntil(checkDeposit(app, deposit.id).then(() => undefined).catch((e) => console.error('bp check failed', e)));
   }
   return c.json({ returnCode: 'SUCCESS', returnMessage: null });
+});
+
+// ── Custom gateways (pasted API definitions) ────────────────────────────────────────────
+// A valid signature lets us trust the body's status. Without one (type "none" or no secret
+// saved) the body only triggers a re-check through the gateway's status endpoint.
+paymentWebhooks.post('/custom/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!SPEC_ID_RE.test(id)) return c.json({ ok: false }, 404);
+  const s = await getSettings(c.env);
+  const cfg = customConfig(s, id);
+  const spec = customSpec(cfg);
+  if (!cfg || !spec || !spec.webhook) return c.json({ ok: false }, 404);
+
+  const raw = await c.req.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return c.json({ ok: false }, 400);
+  }
+  const sig = spec.webhook.signature;
+  const secret = sig.type === 'none' ? null : await getSecret(c.env, customSecretKey(id, 'webhook_secret'));
+  const verified = await verifyWebhookSignature(sig, raw, sig.header ? c.req.header(sig.header) ?? null : null, secret);
+  if (sig.type !== 'none' && !verified) return c.json({ ok: false, error: 'bad signature' }, 401);
+
+  const m = mapFields(body, spec.webhook.map);
+  const externalId = m.id == null ? '' : String(m.id);
+  if (!externalId) return c.json({ ok: true, ignored: true });
+  const deposit = must(
+    await db(c.env).from('deposits').select('*').eq('method', `c_${id}`).eq('external_id', externalId).maybeSingle(),
+    'custom deposit',
+  ) as DepositRow | null;
+  if (!deposit) return c.json({ ok: true, ignored: true });
+
+  const app = appCtx(c);
+  if (verified) {
+    const res = customCheckResult(spec, { status: spec.webhook.map.status }, body, deposit);
+    if (res.status === 'paid' && deposit.status !== 'paid') {
+      // credit even if the deposit expired on our side: the money arrived
+      app.waitUntil(creditDeposit(app, deposit.id, res.creditUsd ?? Number(deposit.amount_usd), { externalId, meta: res.meta }).catch((e) => console.error('custom credit failed', id, e)));
+      return c.json({ ok: true });
+    }
+  }
+  if ((deposit.status === 'pending' || deposit.status === 'confirming') && spec.status) {
+    app.waitUntil(checkDeposit(app, deposit.id).then(() => undefined).catch((e) => console.error('custom check failed', id, e)));
+  }
+  return c.json({ ok: true });
 });

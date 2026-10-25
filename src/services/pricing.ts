@@ -2,6 +2,7 @@ import type { AppSettings } from '../lib/settings';
 import type { ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow, RequirementField, UserRow } from '../types';
 import { applyRounding, round2, round4 } from '../lib/money';
 import { userDiscountPercent } from './users';
+import { resellerBase } from './reseller';
 
 // Pure pricing / routing logic (no I/O) so it can be unit tested.
 
@@ -25,7 +26,14 @@ export interface ProductPricing {
   /** "was" price for strike-through (>= unitPrice) */
   originalUnitPrice: number | null;
   salePercent: number;
+  /** a scheduled flash sale is what lowers the price (ends at flashEndsAt) */
+  flashSale: boolean;
+  flashEndsAt: string | null;
   userDiscountPercent: number;
+  /** userDiscountPercent comes from the first-order discount (bigger than the level discount) */
+  firstOrder: boolean;
+  /** priced with the reseller margin */
+  reseller?: boolean;
   /** reference cost used for markup */
   referenceCost: number | null;
   /** minimum margin % applied to this pack */
@@ -82,7 +90,8 @@ export function priceProduct(
   product: ProductRow,
   options: SourceOption[],
   s: AppSettings,
-  user: Pick<UserRow, 'discount_percent' | 'total_spent'> | null,
+  user: (Pick<UserRow, 'discount_percent' | 'total_spent'> & { is_reseller?: boolean; orders_count?: number }) | null,
+  extra: { flash?: { percent: number; ends_at: string } | null } = {},
 ): ProductPricing {
   const route = orderRoute(options, product.routing);
 
@@ -113,15 +122,38 @@ export function priceProduct(
     base = applyRounding(Math.max(marked, pricingCost * (1 + minMarginPercent / 100)), s.pricing.rounding);
   }
 
-  const salePercent = Math.min(Math.max(Number(product.sale_percent) || 0, 0), 95);
-  const udp = userDiscountPercent(user, s.pricing.discount_levels, s.features.discount_levels);
+  // resellers: their own (lower) margin replaces personal discounts; the normal price stays the "was" price
+  const reseller = !!user?.is_reseller && base != null;
+  const normalBase = base;
+  if (reseller) {
+    const fixed = Number(product.markup_fixed ?? primaryProvider?.import_markup_fixed ?? s.pricing.default_markup_fixed);
+    base = resellerBase(product, normalBase, pricingCost, minMarginPercent, fixed, s);
+  }
+
+  const ownSale = Math.min(Math.max(Number(product.sale_percent) || 0, 0), 95);
+  // scheduled flash sales are for normal customers (resellers already have their own price)
+  const flashPercent = reseller ? 0 : Math.min(Math.max(Number(extra.flash?.percent) || 0, 0), 90);
+  const flashSale = flashPercent > ownSale;
+  let salePercent = Math.max(ownSale, flashPercent);
+  const tierPercent = reseller ? 0 : userDiscountPercent(user, s.pricing.discount_levels, s.features.discount_levels);
+  const firstPercent = reseller ? 0 : firstOrderPercent(s, user);
+  const udp = Math.max(tierPercent, firstPercent);
 
   let unitPrice: number | null = null;
   let originalUnitPrice: number | null = null;
   if (base != null) {
-    unitPrice = round2(base * (1 - salePercent / 100) * (1 - udp / 100));
+    let sale = base * (1 - salePercent / 100);
+    // a flash sale never takes the price below cost + the minimum margin
+    if (flashSale && pricingCost != null) {
+      const floor = round2(pricingCost * (1 + minMarginPercent / 100));
+      if (sale < floor) {
+        sale = Math.min(base, floor);
+        salePercent = base > 0 ? Math.max(ownSale, round2((1 - sale / base) * 100)) : ownSale;
+      }
+    }
+    unitPrice = round2(sale * (1 - udp / 100));
     const compare = product.compare_at_price != null ? Number(product.compare_at_price) : 0;
-    originalUnitPrice = Math.max(base, compare);
+    originalUnitPrice = Math.max(normalBase ?? base, compare);
   }
 
   let available: number | null = 0;
@@ -138,7 +170,11 @@ export function priceProduct(
     unitPrice,
     originalUnitPrice,
     salePercent,
+    flashSale: flashSale && salePercent > ownSale,
+    flashEndsAt: flashSale && salePercent > ownSale ? extra.flash?.ends_at ?? null : null,
     userDiscountPercent: udp,
+    firstOrder: firstPercent > tierPercent && udp > 0,
+    reseller,
     referenceCost,
     minMarginPercent,
     paused: product.paused_reason ?? null,
@@ -147,6 +183,13 @@ export function priceProduct(
     route,
     options,
   };
+}
+
+/** First-order discount for a customer who has no paid order yet (0 when off / not eligible). */
+export function firstOrderPercent(s: AppSettings, user: { orders_count?: number; first_order_used_at?: string | null } | null): number {
+  const p = Number(s.sales?.first_order_percent) || 0;
+  if (!user || p <= 0 || user.orders_count == null || user.orders_count > 0 || user.first_order_used_at) return 0;
+  return Math.min(p, 90);
 }
 
 /** Quantity discount percent for a given quantity. */

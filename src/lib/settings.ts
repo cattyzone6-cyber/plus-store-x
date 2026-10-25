@@ -11,7 +11,7 @@ import { decrypt, encrypt } from './crypto';
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface MenuButton {
-  id: 'shop' | 'freebies' | 'deposit' | 'profile' | 'orders' | 'support' | 'referrals' | 'giveaways' | 'redeem' | 'language' | 'website' | 'channel';
+  id: 'shop' | 'freebies' | 'deposit' | 'profile' | 'orders' | 'support' | 'referrals' | 'giveaways' | 'redeem' | 'language' | 'website' | 'channel' | 'faq';
   enabled: boolean;
   style: ButtonStyle;
   /** buttons sharing the same row number are placed side by side */
@@ -30,6 +30,21 @@ export interface DiscountLevel {
   percent: number;
   name_en?: string;
   name_ar?: string;
+}
+
+/** A payment method run from an API definition (see src/lib/spec.ts). */
+export interface CustomGatewayConfig {
+  /** slug, also the deposit method suffix: c_<id> */
+  id: string;
+  name_en: string;
+  name_ar: string;
+  enabled: boolean;
+  fee_percent: number;
+  min_amount: number;
+  /** overrides spec.base_url when set */
+  base_url: string;
+  /** the PaymentSpec JSON */
+  spec: unknown;
 }
 
 export interface AppSettings {
@@ -56,6 +71,8 @@ export interface AppSettings {
     category_columns: 1 | 2 | 3;
     qty_presets: number[];
     maintenance_mode: boolean;
+    /** per-user update limit (admins exempt) */
+    flood_limit: { enabled: boolean; max: number; window_sec: number };
     /** colors used for product buttons */
     in_stock_style: ButtonStyle;
     sold_out_style: ButtonStyle;
@@ -96,6 +113,10 @@ export interface AppSettings {
     follow_drops: boolean;
     /** a cost increase above this % pauses the pack until the owner accepts the new cost */
     max_jump_percent: number;
+    /** resellers: markup % used instead of the provider / global markup (markup-priced packs) */
+    reseller_markup_percent: number;
+    /** resellers: % off manual-priced packs */
+    reseller_discount_percent: number;
   };
   /** catalog organisation (product groups) */
   catalog: {
@@ -109,6 +130,10 @@ export interface AppSettings {
     deposit_expire_minutes: number;
     /** one reminder halfway to expiry for a payment the customer opened but did not pay */
     payment_reminder: boolean;
+    /** % each gateway keeps from you (for net profit), e.g. { nowpayments: 0.5 } */
+    gateway_costs: Record<string, number>;
+    /** first big top-ups are flagged and admins alerted */
+    risk: { first_deposit_review_usd: number; new_account_hours: number };
     binance_pay: { enabled: boolean; fee_percent: number };
     binance_id: {
       enabled: boolean;
@@ -122,9 +147,13 @@ export interface AppSettings {
       instructions_en: string;
       instructions_ar: string;
     };
+    /** gateways run from API definitions (JSON) pasted by the owner; deposits use method c_<id> */
+    custom: CustomGatewayConfig[];
     nowpayments: {
       enabled: boolean;
       pay_currency: string; // e.g. 'usdtbsc' (USDT BEP20)
+      /** coins the customer can pick from (first = default); empty → pay_currency */
+      coins: string[];
       min_amount: number;
       fee_percent: number;
       sandbox: boolean;
@@ -152,6 +181,8 @@ export interface AppSettings {
     new_delay_minutes: number;
     /** do not announce the same product as back in stock more often than this */
     restock_cooldown_hours: number;
+    /** DM a customer when a saved favorite gets at least this % cheaper (0 = off) */
+    favorite_drop_percent: number;
   };
   cashback: { points_per_usd: number; usd_per_point: number; min_redeem_points: number };
   warranty: {
@@ -177,6 +208,8 @@ export interface AppSettings {
       catalog_changes: boolean;
       new_user: boolean;
     };
+    /** one Telegram message per day to the owner(s): sales, profit, top products, balances, missed searches */
+    daily_summary: { enabled: boolean; hour_utc: number };
   };
   system: {
     /** 'paid' enables the Cloudflare Queue (binding JOBS must exist) and bigger batches */
@@ -185,10 +218,16 @@ export interface AppSettings {
     sync_enabled: boolean;
     broadcast_batch_free: number;
     broadcast_batch_paid: number;
+    /** admins with a verified authenticator must pass two-factor sign-in */
+    require_2fa: boolean;
   };
   support: {
     hours_en: string;
     hours_ar: string;
+    /** questions shown by the bot's FAQ button and /faq */
+    faq: { q_en: string; a_en: string; q_ar: string; a_ar: string }[];
+    /** customers can chat with support through the bot */
+    live_chat: boolean;
   };
   landing: {
     enabled: boolean;
@@ -207,13 +246,31 @@ export interface AppSettings {
     footer_ar: string;
     seo_description: string;
   };
+  /** sales tools: ratings, first-order discount, best sellers */
+  sales: {
+    /** ask for ⭐1–5 after delivery */
+    ratings_enabled: boolean;
+    rating_delay_hours: number;
+    /** approved 4–5 star reviews on the landing page */
+    show_reviews: boolean;
+    /** discount on a customer's first paid order (0 = off); the bigger of this and the level discount applies */
+    first_order_percent: number;
+    /** "Best sellers" at the top of the shop */
+    best_sellers: boolean;
+    best_sellers_days: number;
+  };
+  /** customer management */
+  users: {
+    /** quick tags offered in the admin bot and panel */
+    tag_options: string[];
+  };
   /** text overrides: key → { en, ar } (see src/lib/i18n) */
   texts: Record<string, { en?: string; ar?: string }>;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brand: {
-    name: 'Plus Store X',
+    name: 'My Store',
     tagline_en: 'Digital Subscription Store',
     tagline_ar: 'متجر الاشتراكات الرقمية',
     logo_url: '/assets/logo.jpg',
@@ -244,6 +301,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     category_columns: 2,
     qty_presets: [1, 2, 3, 5, 10, 15, 20, 25],
     maintenance_mode: false,
+    flood_limit: { enabled: true, max: 20, window_sec: 10 },
     in_stock_style: 'success',
     sold_out_style: 'danger',
     nav_style: 'default',
@@ -274,6 +332,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     min_margin_percent: 5,
     follow_drops: false,
     max_jump_percent: 30,
+    reseller_markup_percent: 25,
+    reseller_discount_percent: 10,
   },
   catalog: { name_words: {} },
   payments: {
@@ -282,6 +342,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     deposit_presets: [5, 10, 25, 50, 100],
     deposit_expire_minutes: 60,
     payment_reminder: true,
+    gateway_costs: { nowpayments: 0.5, binance_pay: 0, binance_id: 0, shamcash: 0 },
+    risk: { first_deposit_review_usd: 50, new_account_hours: 24 },
     binance_pay: { enabled: false, fee_percent: 0 },
     binance_id: {
       enabled: false,
@@ -293,7 +355,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
       instructions_en: '',
       instructions_ar: '',
     },
-    nowpayments: { enabled: false, pay_currency: 'usdtbsc', min_amount: 5, fee_percent: 0, sandbox: false },
+    custom: [],
+    nowpayments: { enabled: false, pay_currency: 'usdtbsc', coins: ['usdtbsc'], min_amount: 5, fee_percent: 0, sandbox: false },
     shamcash: {
       enabled: false,
       account_name: '',
@@ -308,7 +371,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     },
   },
   referral: { percent: 5 },
-  alerts: { new_products: true, restock: true, notify_me: true, new_delay_minutes: 10, restock_cooldown_hours: 12 },
+  alerts: { new_products: true, restock: true, notify_me: true, new_delay_minutes: 10, restock_cooldown_hours: 12, favorite_drop_percent: 5 },
   cashback: { points_per_usd: 10, usd_per_point: 0.01, min_redeem_points: 100 },
   warranty: { auto_replace_from_stock: false, default_resolution: 'replace', allow_refund_requests: true },
   notifications: {
@@ -327,6 +390,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
       catalog_changes: true,
       new_user: false,
     },
+    daily_summary: { enabled: true, hour_utc: 21 },
   },
   system: {
     plan: 'free',
@@ -334,8 +398,21 @@ export const DEFAULT_SETTINGS: AppSettings = {
     sync_enabled: true,
     broadcast_batch_free: 25,
     broadcast_batch_paid: 400,
+    require_2fa: false,
   },
-  support: { hours_en: '', hours_ar: '' },
+  support: {
+    hours_en: '',
+    hours_ar: '',
+    live_chat: true,
+    faq: [
+      { q_en: 'How fast is delivery?', a_en: 'Items in stock arrive in this chat automatically, usually within seconds of paying. Packs prepared by hand show their usual time on the pack, and you get a message as soon as they are ready.', q_ar: 'متى يصلني الطلب؟', a_ar: 'المنتجات المتوفرة تصلك تلقائياً في هذه المحادثة، غالباً خلال ثوانٍ من الدفع. الباقات التي تُجهَّز يدوياً يظهر وقتها المعتاد على الباقة، وتصلك رسالة فور جاهزيتها.' },
+      { q_en: 'What does the warranty cover?', a_en: 'If your item stops working during the warranty period shown on the order, open it in My orders and request a replacement.', q_ar: 'ماذا يشمل الضمان؟', a_ar: 'إذا توقف المنتج عن العمل خلال مدة الضمان المذكورة على الطلب، افتحه من «طلباتي» واطلب الاستبدال.' },
+      { q_en: 'How can I pay?', a_en: 'Top up your wallet in US dollars with one of the methods shown under Deposit, then pay for any order from your balance.', q_ar: 'كيف أدفع؟', a_ar: 'اشحن محفظتك بالدولار بإحدى الطرق الظاهرة في «الشحن»، ثم ادفع أي طلب من رصيدك.' },
+      { q_en: 'Can I get a refund?', a_en: 'If an order cannot be delivered, the amount goes back to your wallet automatically. For other cases, contact support with your order code.', q_ar: 'هل يمكنني استرداد المبلغ؟', a_ar: 'إذا تعذّر تسليم الطلب يعود المبلغ إلى محفظتك تلقائياً. في الحالات الأخرى تواصل مع الدعم مع رقم الطلب.' },
+      { q_en: 'How do I use what I received?', a_en: 'Follow the note in the delivery message. Use the copy buttons under it to copy the email, password or code exactly.', q_ar: 'كيف أستخدم ما استلمته؟', a_ar: 'اتبع الملاحظة في رسالة التسليم، واستخدم أزرار النسخ تحتها لنسخ البريد أو كلمة المرور أو الكود بدقة.' },
+      { q_en: 'How do I contact support?', a_en: 'Open Support and tap “Chat with support” — an admin answers you right here in the bot.', q_ar: 'كيف أتواصل مع الدعم؟', a_ar: 'افتح «الدعم» واضغط «محادثة الدعم» — يرد عليك أحد المشرفين هنا داخل البوت.' },
+    ],
+  },
   landing: {
     enabled: true,
     title_en: 'Every subscription you use, one chat away.',
@@ -362,6 +439,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
     footer_en: '',
     footer_ar: '',
     seo_description: 'Digital subscriptions sold and delivered inside Telegram: ChatGPT, Netflix, CapCut, Canva and more, with a warranty on every order.',
+  },
+  sales: {
+    ratings_enabled: true,
+    rating_delay_hours: 24,
+    show_reviews: true,
+    first_order_percent: 0,
+    best_sellers: true,
+    best_sellers_days: 30,
+  },
+  users: {
+    tag_options: ['VIP', 'reseller', 'suspicious', 'wholesale'],
   },
   texts: {},
 };
@@ -425,10 +513,17 @@ export const SECRET_KEYS = [
   'nowpayments_ipn_secret',
 ] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
+/** per custom gateway (id = CustomGatewayConfig.id) */
+export type CustomSecretKey = `custom:${string}:token` | `custom:${string}:webhook_secret`;
+
+export function customSecretKey(id: string, which: 'token' | 'webhook_secret'): CustomSecretKey {
+  if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(id)) throw new Error('Invalid gateway id');
+  return `custom:${id}:${which}`;
+}
 
 const secretCache = new Map<string, { at: number; value: string | null }>();
 
-export async function getSecret(env: Env, key: SecretKey): Promise<string | null> {
+export async function getSecret(env: Env, key: SecretKey | CustomSecretKey): Promise<string | null> {
   const c = secretCache.get(key);
   if (c && Date.now() - c.at < TTL_MS) return c.value;
   const row = must(await db(env).from('secrets').select('value_enc').eq('key', key).maybeSingle(), 'secret') as { value_enc: string } | null;
@@ -437,7 +532,7 @@ export async function getSecret(env: Env, key: SecretKey): Promise<string | null
   return value;
 }
 
-export async function setSecret(env: Env, key: SecretKey, value: string | null): Promise<void> {
+export async function setSecret(env: Env, key: SecretKey | CustomSecretKey, value: string | null): Promise<void> {
   if (!value) {
     must(await db(env).from('secrets').delete().eq('key', key), 'secret delete');
   } else {

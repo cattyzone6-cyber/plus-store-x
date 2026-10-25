@@ -88,16 +88,16 @@ jobs:
           set -euo pipefail
           STAMP=$(date -u +%Y-%m-%d_%H%M)
           echo "STAMP=$STAMP" >> "$GITHUB_ENV"
-          tar -czf "plus-store-x-db-$STAMP.tar.gz" -C backup .
+          tar -czf "store-db-$STAMP.tar.gz" -C backup .
           gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
-            --symmetric --cipher-algo AES256 -o "plus-store-x-db-$STAMP.tar.gz.gpg" "plus-store-x-db-$STAMP.tar.gz"
-          rm -rf backup "plus-store-x-db-$STAMP.tar.gz" supabase/.temp
+            --symmetric --cipher-algo AES256 -o "store-db-$STAMP.tar.gz.gpg" "store-db-$STAMP.tar.gz"
+          rm -rf backup "store-db-$STAMP.tar.gz" supabase/.temp
           ls -la *.gpg
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.check.outputs.run == 'true'
         with:
           name: db-backup-${{ env.STAMP }}
-          path: plus-store-x-db-*.tar.gz.gpg
+          path: store-db-*.tar.gz.gpg
           retention-days: ${{ env.BACKUP_RETENTION_DAYS }}
           if-no-files-found: error

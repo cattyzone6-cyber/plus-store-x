@@ -10,13 +10,16 @@ import { deliverManual, getOrder, refundOrder } from '../services/orders';
 import { approveManualDeposit, rejectDeposit } from '../services/deposits';
 import { resolveTicket } from '../services/tickets';
 import { fmtUsd } from '../lib/money';
+import { can, type Permission } from '../lib/permissions';
 import { onAdminInput, showAdminHome } from './adminHome';
+import { ADMIN_TOOL_STATES, onAdminToolsInput } from './adminTools';
+import { adminChatEnd, adminChatReply, onAdminChatReply } from './handlers/customer';
 
 // Admin actions inside Telegram. Admin texts are English (admins share one language).
 
-const ADMIN_STATES = ['await_admin_delivery', 'await_admin_replacement', 'await_admin_answer', 'await_emoji', 'await_setemoji', 'await_admin_lookup', 'await_admin_balance', 'await_admin_message'];
+const ADMIN_STATES = ['await_admin_delivery', 'await_admin_replacement', 'await_admin_answer', 'await_emoji', 'await_setemoji', 'await_admin_lookup', 'await_admin_balance', 'await_admin_message', 'await_admin_chat_reply'];
 export function isAdminState(kind: string | undefined): boolean {
-  return !!kind && ADMIN_STATES.includes(kind);
+  return !!kind && (ADMIN_STATES.includes(kind) || ADMIN_TOOL_STATES.includes(kind));
 }
 
 function adminLabel(a: AdminInfo): string {
@@ -70,9 +73,13 @@ export async function onAdminCallback(ctx: BotContext, data: string): Promise<vo
   if (['refund', 'refund_ok', 'tk_ref'].includes(action) && admin.role !== 'owner') {
     return void (await answer(ctx, 'Only the owner can refund.', true));
   }
+  const needs: Record<string, Permission> = { deliver: 'deliver', dep_ok: 'approve_payments', dep_no: 'approve_payments', tk_rep: 'tickets', tk_ans: 'tickets', tk_no: 'tickets', chat_r: 'users_message', chat_x: 'users_message' };
+  if (needs[action] && !can(admin, needs[action])) return void (await answer(ctx, 'Not allowed for your account.', true));
 
   try {
     switch (action) {
+      case 'chat_r': return await adminChatReply(ctx, Number(idStr));
+      case 'chat_x': return await adminChatEnd(ctx, Number(idStr));
       case 'deliver': {
         const order = await getOrder(ctx.st.env, Number(idStr));
         if (!order) return void (await answer(ctx, 'Order not found', true));
@@ -189,6 +196,12 @@ export async function onAdminMessage(ctx: BotContext): Promise<boolean> {
       case 'await_admin_balance':
       case 'await_admin_message':
         return await onAdminInput(ctx, st.kind, data);
+      case 'await_admin_stock':
+      case 'await_admin_tag':
+      case 'await_admin_note':
+        return await onAdminToolsInput(ctx, st.kind, data);
+      case 'await_admin_chat_reply':
+        return await onAdminChatReply(ctx, data);
       case 'await_admin_delivery': {
         const items = await readItems(ctx);
         if (!items.length) return say(ctx, 'Send at least one item.');

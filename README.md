@@ -1,4 +1,4 @@
-# Plus Store X
+# Boti
 
 A white-label **Telegram store bot** for digital products (subscriptions, accounts, codes, links), with an
 **admin panel** and a **landing page**. It runs entirely on **Cloudflare Workers**, with **Supabase** for the

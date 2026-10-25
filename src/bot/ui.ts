@@ -23,6 +23,7 @@ export const MENU_CALLBACK: Partial<Record<MenuButton['id'], string>> = {
   profile: 'prof',
   orders: 'orders:0',
   support: 'sup',
+  faq: 'faq',
   referrals: 'ref',
   giveaways: 'gw',
   redeem: 'redeem',

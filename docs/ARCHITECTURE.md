@@ -1,6 +1,6 @@
 # Architecture
 
-Plus Store X is a single Cloudflare Worker with Supabase behind it. It serves:
+Boti is a single Cloudflare Worker with Supabase behind it. It serves:
 
 | Path | What |
 |---|---|

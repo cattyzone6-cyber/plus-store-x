@@ -8,8 +8,9 @@ import { cleanProviderName } from '../../lib/names';
 import { acceptPendingCost } from '../../services/price-guards';
 import { priceProduct, requiredInputs } from '../../services/pricing';
 import { SYNCABLE_FIELDS } from '../../services/sync-fields';
-import { markRestocked } from '../../services/alerts';
+import { addStockItems } from '../../services/stock';
 import { body, check, fail, likePattern, log, paging, requireOwner, type AdminEnv } from './util';
+import { requirePerm } from './perm';
 
 export const catalogRoutes = new Hono<AdminEnv>();
 
@@ -106,6 +107,8 @@ const productSchema = z.object({
   image_url: z.string().max(1000).nullable().optional(),
   duration_en: z.string().max(100).nullable().optional(),
   duration_ar: z.string().max(100).nullable().optional(),
+  duration_days: z.number().int().min(0).max(36500).nullable().optional(),
+  manual_eta_minutes: z.number().int().min(1).max(100_000).nullable().optional(),
   warranty_days: z.number().int().min(0).max(3650).optional(),
   fulfillment: z.enum(['auto', 'manual']).optional(),
   pricing_mode: z.enum(['markup', 'manual']).optional(),
@@ -263,6 +266,7 @@ catalogRoutes.post('/products', ownerOnly, async (c) => {
 });
 
 catalogRoutes.patch('/products/:id', async (c) => {
+  requirePerm(c, 'catalog');
   const id = c.req.param('id');
   const b = await withGroupCategory(c.env, await body(c, productSchema.partial()));
   const admin = c.get('admin');
@@ -436,6 +440,7 @@ catalogRoutes.get('/products/:id/stock', async (c) => {
 });
 
 catalogRoutes.post('/products/:id/stock', async (c) => {
+  requirePerm(c, 'stock');
   const productId = c.req.param('id');
   const b = await body(c, z.object({
     text: z.string().min(1).max(500_000),
@@ -444,37 +449,16 @@ catalogRoutes.post('/products/:id/stock', async (c) => {
     skip_duplicates: z.boolean().optional(),
   }));
   const sep = b.separator && b.separator !== '\\n' ? b.separator : '\n';
-  let items = b.text.split(sep).map((s) => s.replace(/\r/g, '').trim()).filter(Boolean);
+  const items = b.text.split(sep).map((s) => s.replace(/\r/g, '').trim()).filter(Boolean);
   if (!items.length) fail(422, 'No items found');
   if (items.length > 5000) fail(422, 'Max 5000 items per upload');
-  let skipped = 0;
-  if (b.skip_duplicates !== false) {
-    const unique = [...new Set(items)];
-    skipped += items.length - unique.length;
-    items = unique;
-    const existing = check(await db(c.env).from('stock_items').select('content').eq('product_id', productId).in('content', items.slice(0, 1000))) as { content: string }[];
-    const have = new Set(existing.map((e) => e.content));
-    const before = items.length;
-    items = items.filter((i) => !have.has(i));
-    skipped += before - items.length;
-  }
-  const admin = c.get('admin');
-  const { count: availableBefore } = await db(c.env).from('stock_items').select('id', { count: 'exact', head: true }).eq('product_id', productId).eq('status', 'available');
-  for (let i = 0; i < items.length; i += 500) {
-    check(await db(c.env).from('stock_items').insert(items.slice(i, i + 500).map((content) => ({
-      product_id: productId, content, batch: b.batch ?? null, created_by: admin.user_id,
-    }))));
-  }
-  // make sure the product has a stock source
-  const existingStock = check(await db(c.env).from('product_sources').select('id').eq('product_id', productId).eq('kind', 'stock')) as { id: string }[];
-  if (!existingStock.length) await db(c.env).from('product_sources').insert({ product_id: productId, kind: 'stock', priority: 0 });
-  // empty → refilled: customers get a "back in stock" alert on the next cron tick
-  if (items.length && !availableBefore) await markRestocked(c.env, [productId]);
-  await log(c, 'stock.add', 'product', productId, { added: items.length, skipped });
-  return c.json({ ok: true, added: items.length, skipped });
+  const res = await addStockItems(c.env, productId, items, { adminId: c.get('admin').user_id, batch: b.batch ?? null, skipDuplicates: b.skip_duplicates });
+  await log(c, 'stock.add', 'product', productId, res);
+  return c.json({ ok: true, ...res });
 });
 
 catalogRoutes.post('/stock/update', async (c) => {
+  requirePerm(c, 'stock');
   const b = await body(c, z.object({ ids: z.array(z.string().uuid()).min(1), action: z.enum(['invalid', 'available', 'delete']) }));
   if (b.action === 'delete') {
     check(await db(c.env).from('stock_items').delete().in('id', b.ids).neq('status', 'sold'));

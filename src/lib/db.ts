@@ -11,7 +11,7 @@ export function db(env: Env): DB {
   if (!client) {
     client = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      global: { headers: { 'x-client-info': 'plus-store-x-worker' } },
+      global: { headers: { 'x-client-info': 'boti-worker' } },
     });
     cache.set(env, client);
   }
@@ -35,6 +35,7 @@ export const DB_ERRORS = [
   'INSUFFICIENT_BALANCE', 'USER_NOT_FOUND', 'ORDER_NOT_FOUND', 'ORDER_NOT_PENDING', 'ORDER_NOT_PAID',
   'PROMO_EXHAUSTED', 'PROMO_USER_LIMIT', 'INSUFFICIENT_STOCK', 'REFUND_EXCEEDS_TOTAL', 'CODE_INVALID',
   'CODE_EXPIRED', 'CODE_USED', 'CODE_EXHAUSTED', 'INSUFFICIENT_POINTS', 'DEPOSIT_NOT_FOUND',
+  'BUNDLE_NOT_FOUND', 'BUNDLE_EMPTY',
 ] as const;
 export type DbErrorCode = (typeof DB_ERRORS)[number];
 

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ExternalLink, Plus, Save, Trash2 } from 'lucide-rea
 import { api } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
 import { useTx } from '../lib/i18n';
+import { CustomGateways } from '../components/CustomGateways';
 import { Badge, Button, Card, ErrorBox, Field, ImageInput, Input, Loading, NumberInput, PageHeader, Select, Spinner, StyleDot, StyleSelect, Switch, Table, Tabs, Textarea } from '../components/ui';
 
 type Obj = Record<string, unknown>;
@@ -19,7 +20,13 @@ function setPath(o: Obj, path: string, v: unknown): Obj {
   return { ...o, [head]: setPath((o[head] as Obj) ?? {}, rest.join('.'), v) };
 }
 
-type FT = 'text' | 'textarea' | 'number' | 'switch' | 'select' | 'image' | 'numbers' | 'style' | 'color';
+type FT = 'text' | 'textarea' | 'number' | 'switch' | 'select' | 'image' | 'numbers' | 'words' | 'style' | 'color' | 'checks';
+
+/** Comma-separated words (e.g. customer tags); keeps the typed text until the field loses focus. */
+function WordsInput({ value, onChange }: { value: string[]; onChange: (v: unknown) => void }) {
+  const [text, setText] = useState(value.join(', '));
+  return <Input value={text} onChange={(e) => setText(e.target.value)} onBlur={() => onChange([...new Set(text.split(',').map((w) => w.trim()).filter(Boolean))].slice(0, 30))} />;
+}
 interface FD { path: string; label: string; type?: FT; hint?: string; options?: { value: string; label: string }[]; rtl?: boolean; full?: boolean }
 
 function FieldInput({ fd, value, onChange }: { fd: FD; value: unknown; onChange: (v: unknown) => void }) {
@@ -32,7 +39,23 @@ function FieldInput({ fd, value, onChange }: { fd: FD; value: unknown; onChange:
     case 'image': return <ImageInput value={(value as string) || null} onChange={(v) => onChange(v ?? '')} placeholder={tx('https://… or upload', 'https://… أو ارفع صورة')} />;
     case 'style': return <StyleSelect value={(value as string) ?? 'default'} onChange={(v) => onChange(v ?? 'default')} />;
     case 'color': return <div className="flex gap-2"><input type="color" value={(value as string) || '#F5B301'} onChange={(e) => onChange(e.target.value)} className="h-9 w-12 rounded border border-ink-700 bg-transparent" /><Input value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} /></div>;
+    case 'checks': {
+      // several of the options (value = string[])
+      const picked = Array.isArray(value) ? (value as string[]) : [];
+      return (
+        <div className="flex flex-wrap gap-2">
+          {(fd.options ?? []).map((o) => (
+            <label key={o.value} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-ink-700 px-3 py-1.5 text-sm">
+              <input type="checkbox" className="h-4 w-4 accent-gold" checked={picked.includes(o.value)}
+                onChange={(e) => onChange(e.target.checked ? [...picked, o.value] : picked.filter((x) => x !== o.value))} />
+              {o.label}
+            </label>
+          ))}
+        </div>
+      );
+    }
     case 'numbers': return <Input value={((value as number[]) ?? []).join(', ')} onChange={(e) => onChange(e.target.value.split(',').map((s) => Number(s.trim())).filter((n) => !isNaN(n) && n > 0))} />;
+    case 'words': return <WordsInput value={(value as string[]) ?? []} onChange={onChange} />;
     default: return <Input dir={fd.rtl ? 'rtl' : undefined} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
   }
 }
@@ -97,13 +120,13 @@ function ListEditor<T extends Obj>({ items, onChange, fields, empty, newItem, ti
   );
 }
 
-const MENU_IDS = ['shop', 'freebies', 'deposit', 'profile', 'orders', 'support', 'referrals', 'giveaways', 'redeem', 'language', 'website', 'channel'];
+const MENU_IDS = ['shop', 'freebies', 'deposit', 'profile', 'orders', 'support', 'referrals', 'giveaways', 'redeem', 'language', 'website', 'channel', 'faq'];
 
 function menuLabel(id: string, tx: Tx): string {
   const names: Record<string, [string, string]> = {
     shop: ['Shop', 'المتجر'], freebies: ['Freebies', 'المجانيات'], deposit: ['Deposit', 'الإيداع'], profile: ['Profile', 'الملف الشخصي'],
     orders: ['Orders', 'الطلبات'], support: ['Support', 'الدعم'], referrals: ['Referrals', 'الإحالات'], giveaways: ['Giveaways', 'السحوبات'],
-    redeem: ['Redeem', 'استبدال كود'], language: ['Language', 'اللغة'], website: ['Website', 'الموقع'], channel: ['Channel', 'القناة'],
+    redeem: ['Redeem', 'استبدال كود'], language: ['Language', 'اللغة'], website: ['Website', 'الموقع'], channel: ['Channel', 'القناة'], faq: ['FAQ', 'الأسئلة الشائعة'],
   };
   const n = names[id];
   return n ? tx(n[0], n[1]) : id;
@@ -336,6 +359,7 @@ export default function SettingsPage() {
     { value: 'features', label: tx('Features', 'الميزات') }, { value: 'pricing', label: tx('Pricing', 'التسعير') }, { value: 'catalog', label: tx('Catalog', 'الكتالوج') },
     { value: 'payments', label: tx('Payments', 'المدفوعات') }, { value: 'rewards', label: tx('Referral & cashback', 'الإحالة والكاش باك') },
     { value: 'warranty', label: tx('Warranty & support', 'الضمان والدعم') }, { value: 'notifications', label: tx('Notifications', 'الإشعارات') },
+    { value: 'sales', label: tx('Sales tools', 'أدوات البيع') },
     { value: 'landing', label: tx('Landing page', 'الصفحة الرئيسية') }, { value: 'texts', label: tx('Texts', 'النصوص') },
   ];
 
@@ -370,6 +394,8 @@ export default function SettingsPage() {
             yesNo(tx('Show sold-out products', 'إظهار المنتجات النافدة'), 'show_sold_out'),
             yesNo(tx('Custom emoji (owner has Telegram Premium)', 'إيموجي مميز (المالك لديه تيليجرام بريميوم)'), 'premium_emoji', tx('Bot API 9.4: custom emoji in messages and on buttons only work when the BotFather owner has Premium', 'Bot API 9.4: الإيموجي المميز في الرسائل والأزرار يعمل فقط إذا كان مالك البوت في BotFather مشتركاً في بريميوم')),
             yesNo(tx('Maintenance mode', 'وضع الصيانة'), 'maintenance_mode', tx('Customers see a maintenance message; admins can still use the bot', 'يرى العملاء رسالة صيانة؛ ويبقى المشرفون قادرين على استخدام البوت')),
+            yesNo(tx('Flood control', 'الحماية من الإغراق'), 'flood_limit.enabled', tx('Ignores a customer who taps or writes too fast, and tells them once a minute to slow down. Admins are never limited.', 'يتجاهل الزبون الذي يضغط أو يكتب بسرعة كبيرة ويطلب منه التمهّل مرة كل دقيقة. المشرفون غير محدودين.')),
+            { path: 'flood_limit.max', label: tx('Max actions per window', 'أقصى عدد إجراءات في الفترة'), type: 'number' }, { path: 'flood_limit.window_sec', label: tx('Window (seconds)', 'الفترة (ثوانٍ)'), type: 'number' },
           ]}>
             {(v, set) => <MenuEditor menu={(v.main_menu as { id: string; enabled: boolean; style: string; row: number }[]) ?? []} onChange={(m) => set({ ...v, main_menu: m })} />}
           </Section>
@@ -413,18 +439,37 @@ export default function SettingsPage() {
                 { path: 'min_margin_percent', label: tx('Minimum margin %', 'الحد الأدنى للربح %'), type: 'number', hint: tx('Markup prices never go below cost + this %. A manual price below it pauses the pack. Each pack can override it.', 'أسعار الهامش لا تنزل عن التكلفة + هذه النسبة. السعر اليدوي الأقل منها يوقف الباقة. يمكن تخصيصها لكل باقة.') },
                 { path: 'max_jump_percent', label: tx('Pause when cost jumps more than %', 'إيقاف عند ارتفاع التكلفة أكثر من %'), type: 'number', hint: tx('A bigger cost increase pauses the pack until you accept the new cost.', 'الارتفاع الأكبر يوقف الباقة حتى تقبل التكلفة الجديدة.') },
                 yesNo(tx('Follow cost drops', 'اتّباع انخفاض التكلفة'), 'follow_drops', tx('On: prices go down when a provider gets cheaper. Off: the old cost stays the basis (more profit).', 'مفعّل: تنخفض الأسعار عندما يصبح المزود أرخص. معطّل: تبقى التكلفة القديمة هي الأساس (ربح أكثر).')),
+                { path: 'reseller_markup_percent', label: tx('Reseller margin %', 'هامش الموزّعين %'), type: 'number', hint: tx('Resellers pay cost + this % on provider packs (never below the minimum margin)', 'يدفع الموزّع التكلفة + هذه النسبة على باقات المزوّدين (لا تقل عن الحد الأدنى للربح)') },
+                { path: 'reseller_discount_percent', label: tx('Reseller discount on manual prices %', 'خصم الموزّعين على الأسعار اليدوية %'), type: 'number' },
               ]} />
           </>
         )}
 
         {section === 'catalog' && <CatalogWords settings={s} />}
 
+        {section === 'sales' && (
+          <Section title={tx('Sales tools', 'أدوات البيع')} section="sales" settings={s} fields={[
+            yesNo(tx('Ask for a rating after delivery', 'طلب تقييم بعد التسليم'), 'ratings_enabled', tx('One message with ⭐1–5; 1–2 stars alert you', 'رسالة واحدة بأزرار ⭐1–5؛ تقييم 1–2 يصلك كتنبيه')),
+            { path: 'rating_delay_hours', label: tx('Ask after (hours)', 'الطلب بعد (ساعات)'), type: 'number' },
+            yesNo(tx('Show approved reviews on the website', 'إظهار التقييمات الموافق عليها في الموقع'), 'show_reviews', tx('Up to 6 approved 4–5 star reviews (Reviews page)', 'حتى 6 تقييمات 4–5 نجوم موافق عليها (صفحة التقييمات)')),
+            { path: 'first_order_percent', label: tx('First-order discount %', 'خصم أول طلب %'), type: 'number', hint: tx('0 = off. The bigger of this and the customer level discount applies, not both.', '0 = إيقاف. يُطبَّق الأكبر بين هذا وخصم مستوى الزبون، وليس الاثنين.') },
+            yesNo(tx('“Best sellers” at the top of the shop', '«الأكثر مبيعاً» أعلى المتجر'), 'best_sellers', tx('Featured products are shown until there are sales', 'تظهر المنتجات المميزة حتى توجد مبيعات')),
+            { path: 'best_sellers_days', label: tx('Best sellers of the last (days)', 'الأكثر مبيعاً خلال آخر (أيام)'), type: 'number' },
+          ]} />
+        )}
+
         {section === 'payments' && (
           <>
             <Section title={tx('Deposits', 'الإيداعات')} section="payments" settings={s} fields={[
               { path: 'min_deposit', label: tx('Minimum deposit ($)', 'أقل إيداع ($)'), type: 'number' }, { path: 'max_deposit', label: tx('Maximum deposit ($)', 'أكبر إيداع ($)'), type: 'number' },
               { path: 'deposit_presets', label: tx('Amount buttons', 'أزرار المبالغ'), type: 'numbers' }, { path: 'deposit_expire_minutes', label: tx('Payment expires after (minutes)', 'تنتهي صلاحية الدفع بعد (دقائق)'), type: 'number' },
+              { path: 'risk.first_deposit_review_usd', label: tx('Flag a first top-up from ($)', 'تنبيه عند أول شحن بمبلغ ($)'), type: 'number', hint: tx('A first top-up this big (or half of it from an account younger than the hours below) is flagged 🟠 and you get an alert. 0 = off.', 'أول شحن بهذا المبلغ (أو نصفه من حساب أحدث من الساعات أدناه) يُعلَّم 🟠 ويصلك تنبيه. 0 = إيقاف.') },
+              { path: 'risk.new_account_hours', label: tx('New account = younger than (hours)', 'الحساب الجديد = أحدث من (ساعات)'), type: 'number' },
               yesNo(tx('Payment reminder', 'تذكير بالدفع'), 'payment_reminder', tx('One message halfway to expiry for a payment the customer opened but did not pay (e.g. after 10 of 20 minutes)', 'رسالة واحدة في منتصف المهلة لدفعة فتحها العميل ولم يدفعها (مثلاً بعد 10 من 20 دقيقة)')),
+              { path: 'gateway_costs.nowpayments', label: tx('NOWPayments fee you pay (%)', 'رسوم NOWPayments التي تدفعها (%)'), type: 'number', hint: tx('Only for net profit on the Profit page; customers are not charged this', 'لحساب صافي الربح في صفحة الأرباح فقط؛ لا تُضاف على الزبون') },
+              { path: 'gateway_costs.binance_pay', label: tx('Binance Pay fee you pay (%)', 'رسوم Binance Pay التي تدفعها (%)'), type: 'number' },
+              { path: 'gateway_costs.binance_id', label: tx('Binance Pay ID fee you pay (%)', 'رسوم Binance Pay ID التي تدفعها (%)'), type: 'number' },
+              { path: 'gateway_costs.shamcash', label: tx('ShamCash fee you pay (%)', 'رسوم شام كاش التي تدفعها (%)'), type: 'number' },
               yesNo(tx('Binance Pay (merchant API)', 'Binance Pay (واجهة التاجر)'), 'binance_pay.enabled', tx('Automatic. Needs a Binance Pay merchant account + keys below', 'تلقائي. يحتاج حساب تاجر Binance Pay + المفاتيح أدناه')),
               { path: 'binance_pay.fee_percent', label: tx('Binance Pay fee %', 'رسوم Binance Pay %'), type: 'number' },
               yesNo(tx('Binance Pay ID (personal transfer)', 'Binance Pay ID (تحويل شخصي)'), 'binance_id.enabled', tx('Customer sends to your personal Pay ID — no merchant account needed', 'يرسل العميل إلى Pay ID الشخصي — بلا حاجة لحساب تاجر')),
@@ -433,7 +478,7 @@ export default function SettingsPage() {
               { path: 'binance_id.fee_percent', label: tx('Pay ID fee %', 'رسوم Pay ID %'), type: 'number' },
               yesNo(tx('Add random cents to match transfers', 'إضافة سنتات عشوائية لمطابقة التحويلات'), 'binance_id.unique_amount'),
               { path: 'binance_id.instructions_en', label: tx('Pay ID instructions (EN)', 'تعليمات Pay ID (إنجليزي)'), type: 'textarea' }, { path: 'binance_id.instructions_ar', label: tx('Pay ID instructions (AR)', 'تعليمات Pay ID (عربي)'), type: 'textarea', rtl: true },
-              yesNo(tx('NOWPayments (crypto)', 'NOWPayments (عملات رقمية)'), 'nowpayments.enabled'), { path: 'nowpayments.pay_currency', label: tx('Coin and network', 'العملة والشبكة'), type: 'select', hint: tx('Must also be enabled in your NOWPayments dashboard (Settings → Coins settings)', 'يجب تفعيلها أيضاً في لوحة NOWPayments (Settings ← Coins settings)'), options: [
+              yesNo(tx('NOWPayments (crypto)', 'NOWPayments (عملات رقمية)'), 'nowpayments.enabled'), { path: 'nowpayments.coins', label: tx('Coins and networks customers can pick', 'العملات والشبكات التي يختار منها الزبون'), type: 'checks', full: true, hint: tx('With more than one, the bot asks the customer which network. Each must also be enabled in your NOWPayments dashboard (Settings → Coins settings).', 'عند اختيار أكثر من واحدة يسأل البوت الزبون عن الشبكة. يجب تفعيل كل واحدة أيضاً في لوحة NOWPayments (Settings ← Coins settings).'), options: [
                 { value: 'usdtbsc', label: 'USDT · BEP20 (BNB Smart Chain)' }, { value: 'usdttrc20', label: 'USDT · TRC20 (Tron)' }, { value: 'usdtton', label: 'USDT · TON' },
                 { value: 'usdtsol', label: 'USDT · Solana' }, { value: 'usdtmatic', label: 'USDT · Polygon' }, { value: 'usdterc20', label: 'USDT · ERC20 (Ethereum)' },
               ] },
@@ -461,6 +506,7 @@ export default function SettingsPage() {
                 <KeyTest method="nowpayments" label="NOWPayments" />
               </div>
             </Card>
+            <CustomGateways />
           </>
         )}
 
@@ -481,7 +527,18 @@ export default function SettingsPage() {
               yesNo(tx('Customers may ask for refunds', 'يمكن للعملاء طلب الاسترداد'), 'allow_refund_requests'),
               { path: 'default_resolution', label: tx('Default resolution', 'الحل الافتراضي'), type: 'select', options: [{ value: 'replace', label: tx('Replace', 'استبدال') }, { value: 'refund', label: tx('Refund to wallet', 'استرداد إلى المحفظة') }] },
             ]} />
-            <Section title={tx('Support', 'الدعم')} section="support" settings={s} fields={[{ path: 'hours_en', label: tx('Support hours (EN)', 'ساعات الدعم (إنجليزي)') }, { path: 'hours_ar', label: tx('Support hours (AR)', 'ساعات الدعم (عربي)'), rtl: true }]} />
+            <Section title={tx('Customer tags', 'وسوم الزبائن')} section="users" settings={s} fields={[
+              { path: 'tag_options', label: tx('Quick tags', 'الوسوم السريعة'), type: 'words', full: true, hint: tx('Comma separated. Offered on the customer page and in the admin bot; custom tags can still be added there.', 'مفصولة بفواصل. تظهر في صفحة الزبون وفي بوت الإدارة، ويمكن إضافة وسوم أخرى من هناك.') },
+            ]} />
+            <Section title={tx('Support', 'الدعم')} section="support" settings={s} fields={[
+              { path: 'hours_en', label: tx('Support hours (EN)', 'ساعات الدعم (إنجليزي)') }, { path: 'hours_ar', label: tx('Support hours (AR)', 'ساعات الدعم (عربي)'), rtl: true },
+              yesNo(tx('Live chat with support in the bot', 'محادثة مباشرة مع الدعم داخل البوت'), 'live_chat', tx('Customers write in the bot, admins answer with the Reply button in the admin chat.', 'يكتب الزبون في البوت، ويرد المشرف بزر «Reply» في محادثة المشرفين.')),
+            ]}>
+              {(v, set) => (
+                <ListEditor title={tx('Bot FAQ (Support → FAQ, /faq)', 'الأسئلة الشائعة في البوت (الدعم ← الأسئلة الشائعة، ‎/faq)')} newItem={tx('Add question', 'إضافة سؤال')} items={(v.faq as Obj[]) ?? []} onChange={(x) => set({ ...v, faq: x })} empty={{ q_en: '', a_en: '', q_ar: '', a_ar: '' }}
+                  fields={[{ path: 'q_en', label: tx('Question (EN)', 'السؤال (إنجليزي)') }, { path: 'q_ar', label: tx('Question (AR)', 'السؤال (عربي)'), rtl: true }, { path: 'a_en', label: tx('Answer (EN)', 'الجواب (إنجليزي)'), type: 'textarea' }, { path: 'a_ar', label: tx('Answer (AR)', 'الجواب (عربي)'), type: 'textarea', rtl: true }]} />
+              )}
+            </Section>
           </>
         )}
 
@@ -494,6 +551,8 @@ export default function SettingsPage() {
             yesNo(tx('Deposit paid', 'إيداع مدفوع'), 'events.deposit_paid'), yesNo(tx('Deposit needs review', 'إيداع يحتاج مراجعة'), 'events.deposit_review'), yesNo(tx('New ticket', 'تذكرة جديدة'), 'events.ticket'),
             yesNo(tx('Low provider balance', 'رصيد مزود منخفض'), 'events.low_provider_balance'), yesNo(tx('Low stock', 'مخزون منخفض'), 'events.low_stock'),
             yesNo(tx('Provider catalog changes', 'تغييرات كتالوج المزود'), 'events.catalog_changes'), yesNo(tx('New user', 'مستخدم جديد'), 'events.new_user'),
+            yesNo(tx('Daily summary to the owner', 'ملخص يومي للمالك'), 'daily_summary.enabled', tx('One Telegram message a day: sales, profit, top products, balances and searches that found nothing', 'رسالة تيليجرام واحدة يومياً: المبيعات والربح والأكثر مبيعاً والأرصدة وعمليات البحث بلا نتائج')),
+            { path: 'daily_summary.hour_utc', label: tx('Daily summary hour (UTC, 0–23)', 'ساعة الملخص اليومي (UTC، من 0 إلى 23)'), type: 'number', hint: tx('21 UTC = midnight in Damascus', '21 UTC = منتصف الليل بتوقيت دمشق') },
           ]} />
         )}
         {section === 'notifications' && (
@@ -503,6 +562,7 @@ export default function SettingsPage() {
             yesNo(tx('"Notify me" button on sold-out products', 'زر "نبّهني" على المنتجات النافدة'), 'notify_me', tx('Personal message to the customers who asked', 'رسالة خاصة للعملاء الذين طلبوا')),
             { path: 'new_delay_minutes', label: tx('Wait before announcing a new product (minutes)', 'الانتظار قبل الإعلان عن منتج جديد (دقائق)'), type: 'number', hint: tx('Time to edit the name and price after importing', 'وقت لتعديل الاسم والسعر بعد الاستيراد') },
             { path: 'restock_cooldown_hours', label: tx('Same product restock alert at most every (hours)', 'تنبيه عودة التوفر للمنتج نفسه مرة كل (ساعات) كحد أقصى'), type: 'number' },
+            { path: 'favorite_drop_percent', label: tx('Favorite price drop alert at (%)', 'تنبيه انخفاض سعر المفضلة عند (%)'), type: 'number', hint: tx('Message a customer when a saved favorite gets at least this much cheaper. 0 = off', 'رسالة للزبون عندما ينخفض سعر منتج في مفضلته بهذه النسبة على الأقل. 0 = إيقاف') },
           ]} />
         )}
 

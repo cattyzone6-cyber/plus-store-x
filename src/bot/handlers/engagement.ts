@@ -12,6 +12,7 @@ import { createTicket } from '../../services/tickets';
 import { getOrder } from '../../services/orders';
 import { setUserLang } from '../../services/users';
 import type { FreebieRow, Lang, OrderRow } from '../../types';
+import { supportExtraRows } from './customer';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Freebies
@@ -95,6 +96,7 @@ export async function showSupport(ctx: BotContext): Promise<void> {
   }
   kb.push([btn(ctx, 'btn_open_ticket', 'sup:t', 'ticket', 'primary')]);
   if (s.features.replacements) kb.push([btn(ctx, 'btn_replace', 'rep', 'replace')]);
+  kb.push(...supportExtraRows(ctx));
   kb.push(homeRow(ctx));
   await show(ctx, tr(ctx, 'support', { hours: raw(hours ? tr(ctx, 'support_hours_line', { hours }) : '') }), kb);
 }

@@ -11,7 +11,8 @@ import { getEmojiResolver } from '../lib/emoji';
 import { safeEqual } from '../lib/crypto';
 import { escapeHtml } from '../lib/i18n';
 import { getOrCreateUser, markBlocked } from '../services/users';
-import { notifyAdminsLater } from '../services/notify';
+import { adminByTelegramId, notifyAdminsLater } from '../services/notify';
+import { floodLimiter, floodReply } from './flood';
 import { onInlineQuery } from './handlers/search';
 
 // Per-request data keyed by the update object (isolates serve requests concurrently,
@@ -65,6 +66,9 @@ function install(bot: Bot<BotContext>): void {
     }
 
     const s = await getSettings(env);
+    // flood control: over the limit, drop the update (admins exempt; looked up only then)
+    const flood = floodLimiter.check(ctx.from.id, s.bot.flood_limit);
+    if (flood !== 'ok' && !(await adminByTelegramId(env, ctx.from.id).catch(() => null))) return floodReply(ctx, flood, s);
     const em = await getEmojiResolver(env, s);
     const { user, isNew } = await getOrCreateUser(env, ctx.from, s.bot.default_lang);
     ctx.st = { app, env, s, em, user, isNewUser: isNew, answered: false };

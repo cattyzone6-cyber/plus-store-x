@@ -11,6 +11,10 @@ import { audit, notifyUser } from '../services/notify';
 import { acceptPendingCost } from '../services/price-guards';
 import { getUser } from '../services/users';
 import type { DepositRow, OrderRow, TicketRow, UserRow } from '../types';
+import { can } from '../lib/permissions';
+import { depositWarnings } from '../services/payment-risk';
+import { showChatList, waitingChatsCount } from './handlers/customer';
+import { onAdminToolsNav } from './adminTools';
 
 // The same bot, seen by an admin: /start and /admin open this home instead of the shop.
 // Work first (what is waiting, today's numbers), then lookups and quick actions.
@@ -92,12 +96,15 @@ export async function showAdminHome(ctx: BotContext, opts: { forceNew?: boolean 
   lines.push('', waiting ? `📥 <b>${L(ctx, 'Waiting for you', 'بانتظارك')}</b> 👇` : `✅ ${L(ctx, 'Nothing is waiting for you.', 'لا شيء بانتظارك.')}`);
 
   const tag = (n: number) => (n ? ` (${n})` : '');
+  const chats = await waitingChatsCount(ctx);
   const kb: InlineKeyboard = [
     [b(`📦 ${L(ctx, 'Deliver', 'تسليم يدوي')}${tag(manual)}`, 'ad:in:man', 'success'), b(`💳 ${L(ctx, 'Payments', 'دفعات للمراجعة')}${tag(review)}`, 'ad:in:dep', 'success')],
     [b(`🎫 ${L(ctx, 'Tickets', 'التذاكر')}${tag(tickets)}`, 'ad:in:tk', 'primary'), b(`⚠️ ${L(ctx, 'Failed', 'طلبات فاشلة')}${tag(failed)}`, 'ad:in:fail', 'danger')],
+    [b(`💬 ${L(ctx, 'Chats', 'المحادثات')}${tag(chats)}`, 'ad:in:chat', 'primary')],
   ];
   if (owner) kb.push([b(`⏸ ${L(ctx, 'Paused packs', 'باقات موقوفة')}${tag(paused)}`, 'ad:in:pause', 'danger'), b(`⚙️ ${L(ctx, 'Quick actions', 'إجراءات سريعة')}`, 'ad:qa', 'primary')]);
   kb.push([b(`🔎 ${L(ctx, 'Find order / customer', 'بحث عن طلب أو زبون')}`, 'ad:find', 'primary')]);
+  if (can(admin, 'stock')) kb.push([b(`📥 ${L(ctx, 'Add stock', 'إضافة مخزون')}`, 'ad:stk', 'success')]);
   kb.push([b(`👁 ${L(ctx, 'View as customer', 'عرض كزبون')}`, 'home', 'success'), b(`🔄 ${L(ctx, 'Refresh', 'تحديث')}`, 'ad:r', 'primary')]);
   const panel = baseUrl(s);
   if (panel) kb.push([{ text: `🌐 ${L(ctx, 'Admin panel', 'لوحة التحكم')}`, url: `${panel}/admin/`, style: 'primary' } as InlineButton]);
@@ -188,8 +195,8 @@ export async function showAdminOrder(ctx: BotContext, id: number, back = 'ad'): 
   }
 
   const kb: InlineKeyboard = [];
-  if (['manual_pending', 'failed', 'processing', 'awaiting_provider', 'partially_delivered'].includes(o.status)) kb.push([b(`📦 ${L(ctx, 'Deliver by hand', 'تسليم يدوي')}`, `adm:deliver:${o.id}`, 'success')]);
-  if (['failed', 'awaiting_provider', 'manual_pending'].includes(o.status)) kb.push([b(`🔁 ${L(ctx, 'Retry with provider', 'إعادة المحاولة عند المزوّد')}`, `ad:rt:${o.id}`, 'primary')]);
+  if (can(admin, 'deliver') && ['manual_pending', 'failed', 'processing', 'awaiting_provider', 'partially_delivered'].includes(o.status)) kb.push([b(`📦 ${L(ctx, 'Deliver by hand', 'تسليم يدوي')}`, `adm:deliver:${o.id}`, 'success')]);
+  if (can(admin, 'deliver') && ['failed', 'awaiting_provider', 'manual_pending'].includes(o.status)) kb.push([b(`🔁 ${L(ctx, 'Retry with provider', 'إعادة المحاولة عند المزوّد')}`, `ad:rt:${o.id}`, 'primary')]);
   if (owner && left > 0 && !['pending_payment', 'cancelled', 'refunded'].includes(o.status)) kb.push([b(`↩️ ${L(ctx, 'Refund to wallet', 'استرداد إلى المحفظة')} (${fmtUsd(left)})`, `adm:refund:${o.id}`, 'danger')]);
   kb.push([b(`👤 ${L(ctx, 'Customer', 'الزبون')}`, `ad:u:${o.user_id}`, 'primary')]);
   kb.push(navRow(ctx, back === 'ad' ? undefined : back));
@@ -211,11 +218,12 @@ async function showAdminDeposit(ctx: BotContext, id: string): Promise<void> {
     `${L(ctx, 'Created', 'أُنشئت')}: ${fmtDateTime(d.created_at, ctx.st.user.lang)}`,
   ];
   if (d.proof_text) lines.push(`${L(ctx, 'Transaction ID / note', 'رقم العملية / ملاحظة')}: <code>${escapeHtml(d.proof_text)}</code>`);
+  lines.push(...depositWarnings(d).map((w) => `<b>${escapeHtml(w)}</b>`)); // duplicate proof / first big top-up
   if (d.status === 'confirming') lines.push('', `⚠️ ${L(ctx, 'Check that the money really arrived before approving.', 'تأكد من وصول المبلغ فعلاً قبل الموافقة.')}`);
 
   const kb: InlineKeyboard = [];
   if (d.proof_file_id) kb.push([b(`🖼 ${L(ctx, 'Show proof', 'عرض الإثبات')}`, `ad:pf:${d.id}`, 'primary')]);
-  if (['pending', 'confirming', 'expired'].includes(d.status)) {
+  if (can(admin, 'approve_payments') && ['pending', 'confirming', 'expired'].includes(d.status)) {
     kb.push([b(`✅ ${L(ctx, 'Approve', 'موافقة')}`, `adm:dep_ok:${d.id}`, 'success'), b(`❌ ${L(ctx, 'Reject', 'رفض')}`, `adm:dep_no:${d.id}`, 'danger')]);
   }
   kb.push([b(`👤 ${L(ctx, 'Customer', 'الزبون')}`, `ad:u:${d.user_id}`, 'primary')]);
@@ -243,7 +251,7 @@ async function showAdminTicket(ctx: BotContext, id: number): Promise<void> {
 
   const kb: InlineKeyboard = [];
   if (t.attachment_id) kb.push([b(`🖼 ${L(ctx, 'Show attachment', 'عرض المرفق')}`, `ad:ta:${t.id}`, 'primary')]);
-  if (t.status === 'open') {
+  if (t.status === 'open' && can(admin, 'tickets')) {
     if (t.order_id && t.kind !== 'support') kb.push([b(`🔄 ${L(ctx, 'Replace', 'استبدال')}`, `adm:tk_rep:${t.id}`, 'success')]);
     kb.push([b(`💬 ${L(ctx, 'Answer', 'رد')}`, `adm:tk_ans:${t.id}`, 'primary')]);
     if (admin.role === 'owner' && t.order_id) kb.push([b(`↩️ ${L(ctx, 'Refund', 'استرداد')}`, `adm:tk_ref:${t.id}`, 'danger')]);
@@ -274,12 +282,17 @@ export async function showAdminUser(ctx: BotContext, id: number): Promise<void> 
   if (u.is_banned) lines.push(`⛔ ${L(ctx, 'Banned', 'محظور')}${u.ban_reason ? `: ${escapeHtml(u.ban_reason)}` : ''}`);
   if (u.blocked_bot) lines.push(`🔕 ${L(ctx, 'Blocked the bot (messages will not arrive)', 'حظر البوت (الرسائل لن تصل)')}`);
   if (u.note) lines.push(`📝 <i>${escapeHtml(u.note.slice(0, 300))}</i>`);
+  if (u.tags?.length) lines.push(`🏷 ${u.tags.map((t) => `<b>${escapeHtml(t)}</b>`).join(' · ')}`);
   if (orders.length) lines.push('', `${L(ctx, 'Latest orders', 'آخر الطلبات')} 👇`);
 
   const kb: InlineKeyboard = orders.map((o) => [b(`${o.code} · ${o.product_name.slice(0, 28)} · ${fmtUsd(o.total)} · ${statusLabel(ctx, o.status).split(' ')[0]}`, `ad:o:${o.id}`, 'primary')]);
-  const actions = [b(`✉️ ${L(ctx, 'Message', 'مراسلة')}`, `ad:msg:${u.id}`, 'primary')];
+  const actions = can(admin, 'users_message') ? [b(`✉️ ${L(ctx, 'Message', 'مراسلة')}`, `ad:msg:${u.id}`, 'primary')] : [];
   if (admin.role === 'owner') actions.unshift(b(`💰 ${L(ctx, 'Adjust balance', 'تعديل الرصيد')}`, `ad:bal:${u.id}`, 'success'));
   kb.push(actions);
+  kb.push([b(`🏷 ${L(ctx, 'Tags', 'الوسوم')}`, `ad:tg:${u.id}`, 'primary'), b(`📝 ${L(ctx, 'Note', 'ملاحظة')}`, `ad:nt:${u.id}`, 'primary')]);
+  if (admin.role === 'owner') {
+    kb.push([b(u.is_reseller ? `🏷 ${L(ctx, 'Reseller: on — turn off', 'موزّع: مفعّل — إيقاف')}` : `🏷 ${L(ctx, 'Make reseller', 'جعله موزّعاً')}`, `ad:rs:${u.id}`, u.is_reseller ? 'danger' : 'success')]);
+  }
   kb.push(navRow(ctx));
   await show(ctx, lines.join('\n'), kb);
 }
@@ -341,13 +354,14 @@ export async function onAdminNav(ctx: BotContext, data: string): Promise<void> {
 
   switch (a) {
     case undefined: case 'r': return showAdminHome(ctx);
-    case 'in': return showList(ctx, id);
+    case 'in': return id === 'chat' ? showChatList(ctx) : showList(ctx, id);
     case 'o': return showAdminOrder(ctx, Number(id));
     case 'd': return showAdminDeposit(ctx, id);
     case 't': return showAdminTicket(ctx, Number(id));
     case 'u': return showAdminUser(ctx, Number(id));
     case 'pk': return showPausedPack(ctx, id);
     case 'qa': return showQuickActions(ctx);
+    case 'stk': case 'tg': case 'tgt': case 'tgc': case 'nt': return onAdminToolsNav(ctx, data);
 
     case 'pf': case 'ta': {
       const fileId = a === 'pf'
@@ -364,6 +378,7 @@ export async function onAdminNav(ctx: BotContext, data: string): Promise<void> {
     }
 
     case 'rt': {
+      if (!can(admin, 'deliver')) return void (await answer(ctx, L(ctx, 'Not allowed for your account', 'غير مسموح لحسابك'), true));
       const rows = must(await db(env).from('orders').update({ status: 'paid', error: null })
         .eq('id', Number(id)).in('status', ['failed', 'manual_pending', 'processing', 'awaiting_provider']).select('id'), 'retry') as { id: number }[];
       if (!rows.length) return void (await answer(ctx, L(ctx, 'This order cannot be retried now', 'لا يمكن إعادة هذا الطلب الآن'), true));
@@ -371,6 +386,16 @@ export async function onAdminNav(ctx: BotContext, data: string): Promise<void> {
       await audit(env, { admin_id: admin.user_id, admin_email: admin.email, action: 'order.retry', entity: 'order', entity_id: id, data: { via: 'bot' } });
       await answer(ctx, L(ctx, 'Sent to the provider again', 'أُرسل للمزوّد مرة أخرى'));
       return showAdminOrder(ctx, Number(id));
+    }
+
+    case 'rs': { // reseller on/off (owner)
+      if (!owner) return void (await answer(ctx, 'Owner only.', true));
+      const target = await getUser(env, Number(id));
+      if (!target) return void (await answer(ctx, 'Not found', true));
+      must(await db(env).from('users').update({ is_reseller: !target.is_reseller }).eq('id', target.id), 'reseller toggle');
+      await audit(env, { admin_id: admin.user_id, admin_email: admin.email, action: 'user.update', entity: 'user', entity_id: target.id, data: { via: 'bot', is_reseller: !target.is_reseller } });
+      await answer(ctx, !target.is_reseller ? L(ctx, 'Now a reseller', 'أصبح موزّعاً') : L(ctx, 'Normal prices again', 'عاد للأسعار العادية'));
+      return showAdminUser(ctx, target.id);
     }
 
     case 'acc': {
@@ -417,6 +442,7 @@ export async function onAdminNav(ctx: BotContext, data: string): Promise<void> {
         '💰 أرسل المبلغ للإضافة مثل <code>5</code>، أو للخصم مثل <code>-2.5</code>. يمكنك كتابة ملاحظة بعده: <code>5 تعويض</code>. /cancel للإلغاء.'), { parse_mode: 'HTML' }));
 
     case 'msg':
+      if (!can(admin, 'users_message')) return void (await answer(ctx, L(ctx, 'Not allowed for your account', 'غير مسموح لحسابك'), true));
       await setState(ctx, { kind: 'await_admin_message', data: { userId: Number(id) } });
       await answer(ctx);
       return void (await ctx.reply(L(ctx, '✉️ Send the message for the customer (text). /cancel to stop.', '✉️ أرسل رسالتك للزبون (نص). /cancel للإلغاء.')));

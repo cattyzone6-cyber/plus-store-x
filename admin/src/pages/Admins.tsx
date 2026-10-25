@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { KeyRound, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useAction, useApi } from '../lib/hooks';
@@ -27,12 +27,45 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+// support permissions (same flags and defaults as src/lib/permissions.ts)
+const PERMS: { key: string; def: boolean; en: string; ar: string }[] = [
+  { key: 'deliver', def: true, en: 'Deliver orders by hand and retry', ar: 'تسليم الطلبات يدوياً وإعادة المحاولة' },
+  { key: 'approve_payments', def: true, en: 'Approve or reject payments', ar: 'الموافقة على الدفعات أو رفضها' },
+  { key: 'tickets', def: true, en: 'Handle tickets (replace, answer, reject)', ar: 'معالجة التذاكر (استبدال، رد، رفض)' },
+  { key: 'stock', def: true, en: 'Add and edit stock', ar: 'إضافة المخزون وتعديله' },
+  { key: 'catalog', def: true, en: 'Edit packs (names, text, images — never prices)', ar: 'تعديل الباقات (الأسماء والنصوص والصور — بدون الأسعار)' },
+  { key: 'users_message', def: true, en: 'Message customers', ar: 'مراسلة الزبائن' },
+  { key: 'broadcasts', def: false, en: 'Create and send broadcasts', ar: 'إنشاء الرسائل الجماعية وإرسالها' },
+];
+
+function PermissionsDialog({ admin, onClose }: { admin: Admin; onClose: () => void }) {
+  const tx = useTx();
+  const { run, busy } = useAction();
+  const [perms, setPerms] = useState<Record<string, boolean>>(() => Object.fromEntries(PERMS.map((p) => [p.key, typeof admin.permissions?.[p.key] === 'boolean' ? admin.permissions![p.key] : p.def])));
+  const save = (value: Record<string, boolean> | null) => void run('perm', () => api(`/admins/${admin.user_id}`, { method: 'PATCH', body: { permissions: value } }), { success: tx('Permissions saved', 'تم حفظ الصلاحيات'), invalidate: ['/admins'] }).then((r) => r && onClose());
+  return (
+    <Dialog open onClose={onClose} title={<>{tx('Permissions', 'الصلاحيات')} · <span dir="ltr">{admin.email}</span></>}
+      footer={<><Button onClick={() => save(null)}>{tx('Reset to defaults', 'إعادة الافتراضي')}</Button><Button variant="primary" loading={busy === 'perm'} onClick={() => save(perms)}>{tx('Save', 'حفظ')}</Button></>}>
+      <p className="mb-3 text-xs text-ink-400">{tx('Refunds, balances, prices, providers and settings always stay owner-only.', 'الاسترداد والأرصدة والأسعار والمزوّدون والإعدادات تبقى دائماً للمالك فقط.')}</p>
+      <div className="space-y-2">
+        {PERMS.map((p) => (
+          <label key={p.key} className="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg border border-ink-700 px-3 py-2 text-sm">
+            <input type="checkbox" className="h-4 w-4 accent-[#f5b301]" checked={!!perms[p.key]} onChange={(e) => setPerms({ ...perms, [p.key]: e.target.checked })} />
+            <span>{tx(p.en, p.ar)}</span>
+          </label>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
 export default function Admins() {
   const tx = useTx();
   const q = useApi<{ items: Admin[] }>('/admins');
   const { admin: me, reloadAdmin } = useAuth();
   const { run } = useAction();
   const [adding, setAdding] = useState(false);
+  const [permsFor, setPermsFor] = useState<Admin | null>(null);
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
 
@@ -54,7 +87,7 @@ export default function Admins() {
                 }} />
               </td>
               <td className="td whitespace-nowrap text-xs text-ink-400">{dt((a as Admin & { created_at?: string }).created_at)}</td>
-              <td className="td text-end">{a.user_id !== me?.user_id && <Button size="sm" variant="ghost" aria-label={tx('Remove', 'إزالة')} onClick={() => { if (confirm(tx(`Remove ${a.email}?`, `إزالة ${a.email}؟`))) void run('del', () => api(`/admins/${a.user_id}`, { method: 'DELETE' }), { success: tx('Removed', 'تمت الإزالة'), invalidate: ['/admins'] }); }}><Trash2 className="h-3.5 w-3.5" /></Button>}</td>
+              <td className="td whitespace-nowrap text-end">{a.role === 'support' && <Button size="sm" variant="ghost" onClick={() => setPermsFor(a)}><KeyRound className="h-3.5 w-3.5" /> {tx('Permissions', 'الصلاحيات')}</Button>}{a.user_id !== me?.user_id && <Button size="sm" variant="ghost" aria-label={tx('Remove', 'إزالة')} onClick={() => { if (confirm(tx(`Remove ${a.email}?`, `إزالة ${a.email}؟`))) void run('del', () => api(`/admins/${a.user_id}`, { method: 'DELETE' }), { success: tx('Removed', 'تمت الإزالة'), invalidate: ['/admins'] }); }}><Trash2 className="h-3.5 w-3.5" /></Button>}</td>
             </tr>
           ))}
         </Table>
@@ -64,6 +97,7 @@ export default function Admins() {
         )}</p>
       </Card>
       {adding && <InviteDialog onClose={() => setAdding(false)} />}
+      {permsFor && <PermissionsDialog admin={permsFor} onClose={() => setPermsFor(null)} />}
     </>
   );
 }

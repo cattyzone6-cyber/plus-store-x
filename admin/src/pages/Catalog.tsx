@@ -8,6 +8,7 @@ import { Badge, Button, ErrorBox, Input, Loading, PageHeader, Spinner, cx } from
 import { PackList } from '../components/catalog/PackList';
 import { GroupEditor } from '../components/catalog/GroupEditor';
 import { AutoGroupDialog } from '../components/catalog/AutoGroupDialog';
+import { MissedSearches } from '../components/catalog/MissedSearches';
 import { CATALOG_INVALIDATE, type CatalogCategory, type Group, type Pack } from '../components/catalog/types';
 
 type EditTarget = { group: Partial<Group>; preselect?: string[] };
@@ -281,6 +282,7 @@ export default function Catalog() {
         <CategorySection cat={null} groups={inCat(null)} allGroups={allGroups} open={open.has('none')} onToggle={() => toggle('none')}
           first last owner={owner} onMove={() => {}} onEdit={setEdit} />
         {owner && <AddCategory />}
+        <MissedSearches owner={owner} />
       </div>
 
       {/* phones: the main actions stay reachable at the bottom */}

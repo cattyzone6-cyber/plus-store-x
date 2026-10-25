@@ -19,13 +19,19 @@ export interface UserRow {
   total_spent: number;
   total_deposited: number;
   orders_count: number;
+  /** set when the first-order discount was used (once per customer) */
+  first_order_used_at?: string | null;
   is_banned: boolean;
   ban_reason: string | null;
   blocked_bot: boolean;
   joined_verified: boolean;
   alerts_opt_in: boolean;
+  /** reseller: pays the reseller margin (settings.pricing.reseller_*) */
+  is_reseller?: boolean;
   state: UserState | null;
   note: string | null;
+  /** owner / support labels (VIP, reseller, ...) */
+  tags?: string[];
   joined_at: string;
   last_seen_at: string;
 }
@@ -43,6 +49,8 @@ export interface AdminRow {
   role: 'owner' | 'support';
   telegram_id: number | null;
   display_name: string | null;
+  /** support only; null = role defaults (see lib/permissions) */
+  permissions?: Partial<Record<string, boolean>> | null;
   created_at: string;
 }
 
@@ -74,6 +82,8 @@ export interface ProviderRow {
   import_description_en: string | null;
   import_description_ar: string | null;
   max_jump_percent: number | null;
+  /** typical minutes this provider needs for orders it prepares by hand */
+  delivery_minutes?: number | null;
 }
 
 export type DeliveryKind = 'instant' | 'async' | 'activation';
@@ -171,6 +181,10 @@ export interface ProductRow {
   image_url: string | null;
   duration_en: string | null;
   duration_ar: string | null;
+  /** pack length in days (null = not shown, 0 = lifetime) */
+  duration_days?: number | null;
+  /** expected minutes for a pack delivered by hand */
+  manual_eta_minutes?: number | null;
   warranty_days: number;
   fulfillment: 'auto' | 'manual';
   pricing_mode: 'markup' | 'manual';
@@ -272,13 +286,20 @@ export interface OrderRow {
   next_check_at: string | null;
   error: string | null;
   admin_note: string | null;
+  /** set when the order is one pack of a bundle purchase */
+  bundle_id?: string | null;
+  /** priced with the first-order discount (re-checked when paid) */
+  first_order?: boolean;
   created_at: string;
   paid_at: string | null;
   delivered_at: string | null;
+  /** subscription end (delivered_at + pack duration_days); null = none / lifetime */
+  ends_at?: string | null;
   updated_at: string;
 }
 
-export type DepositMethod = 'binance_pay' | 'binance_id' | 'nowpayments' | 'shamcash' | 'admin';
+/** c_<id> = a custom gateway from a pasted API definition (Settings → Payments → Custom gateways) */
+export type DepositMethod = 'binance_pay' | 'binance_id' | 'nowpayments' | 'shamcash' | 'admin' | `c_${string}`;
 export type DepositStatus = 'pending' | 'confirming' | 'paid' | 'expired' | 'rejected' | 'cancelled' | 'failed';
 
 export interface DepositRow {
@@ -298,6 +319,8 @@ export interface DepositRow {
   qr_url: string | null;
   proof_file_id: string | null;
   proof_text: string | null;
+  proof_file_unique_id?: string | null;
+  proof_key?: string | null;
   order_id: number | null;
   meta: Record<string, unknown>;
   expires_at: string | null;

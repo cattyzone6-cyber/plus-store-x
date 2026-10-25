@@ -46,11 +46,11 @@ export async function notifyUser(env: Env, userId: number, html: string, keyboar
 }
 
 /** Is this Telegram user an admin (linked in the admin panel)? */
-export async function adminByTelegramId(env: Env, telegramId: number): Promise<{ user_id: string; role: 'owner' | 'support'; email: string } | null> {
+export async function adminByTelegramId(env: Env, telegramId: number): Promise<{ user_id: string; role: 'owner' | 'support'; email: string; permissions: Record<string, boolean> | null } | null> {
   return must(
-    await db(env).from('admins').select('user_id,role,email').eq('telegram_id', telegramId).maybeSingle(),
+    await db(env).from('admins').select('user_id,role,email,permissions').eq('telegram_id', telegramId).maybeSingle(),
     'admin by tg',
-  ) as { user_id: string; role: 'owner' | 'support'; email: string } | null;
+  ) as { user_id: string; role: 'owner' | 'support'; email: string; permissions: Record<string, boolean> | null } | null;
 }
 
 export async function audit(env: Env, entry: { admin_id?: string | null; admin_email?: string | null; action: string; entity?: string; entity_id?: string | number; data?: unknown }): Promise<void> {

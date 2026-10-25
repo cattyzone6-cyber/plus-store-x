@@ -3,6 +3,7 @@ import type { AppSettings } from '../lib/settings';
 import type { CategoryRow, ProductGroupRow, ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow, UserRow } from '../types';
 import { db, must } from '../lib/db';
 import { buildOption, priceProduct, type ProductPricing, type SourceOption } from './pricing';
+import { activeFlashSales, flashFor } from './flash-sales';
 
 export interface ProductView {
   product: ProductRow;
@@ -57,8 +58,8 @@ export async function loadOptions(env: Env, products: ProductRow[]): Promise<Map
 }
 
 export async function viewProducts(env: Env, s: AppSettings, products: ProductRow[], user: UserRow | null): Promise<ProductView[]> {
-  const opts = await loadOptions(env, products);
-  return products.map((product) => ({ product, pricing: priceProduct(product, opts.get(product.id) ?? [], s, user) }));
+  const [opts, sales] = await Promise.all([loadOptions(env, products), activeFlashSales(env)]);
+  return products.map((product) => ({ product, pricing: priceProduct(product, opts.get(product.id) ?? [], s, user, { flash: flashFor(sales, product) }) }));
 }
 
 /**
@@ -199,6 +200,11 @@ async function groupPacks(env: Env, s: AppSettings, groups: ProductGroupRow[], u
     byGroup.set(v.product.group_id!, list);
   }
   return groups.map((g) => toGroupView(g, byGroup.get(g.id) ?? [], s)).filter((g): g is GroupView => g !== null);
+}
+
+/** Group views for already loaded groups (best sellers, featured), in the given order. */
+export async function groupViews(env: Env, s: AppSettings, groups: ProductGroupRow[], user: UserRow | null): Promise<GroupView[]> {
+  return groupPacks(env, s, groups.filter((g) => g.is_active), user);
 }
 
 /** Active product groups of a category (null = groups without a category). */

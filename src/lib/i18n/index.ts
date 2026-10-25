@@ -4,12 +4,24 @@ import { en } from './en';
 import { ar } from './ar';
 import { payEn } from './pay_en';
 import { payAr } from './pay_ar';
+import { safetyEn } from './safety_en';
+import { safetyAr } from './safety_ar';
+import { ownerEn } from './owner_en';
+import { ownerAr } from './owner_ar';
+import { customerEn } from './customer_en';
+import { customerAr } from './customer_ar';
+import { salesEn } from './sales_en';
+import { salesAr } from './sales_ar';
+import { salesbEn } from './salesb_en';
+import { salesbAr } from './salesb_ar';
+import { customApiEn } from './customapi_en';
+import { customApiAr } from './customapi_ar';
 import type { EmojiResolver } from '../emoji';
 
 export type TextKey = keyof typeof en;
 export const DICTS: Record<Lang, Record<string, string>> = {
-  en: { ...payEn, ...en },
-  ar: { ...payAr, ...ar },
+  en: { ...customApiEn, ...salesEn, ...ownerEn, ...salesbEn, ...customerEn, ...safetyEn, ...payEn, ...en },
+  ar: { ...customApiAr, ...salesAr, ...ownerAr, ...salesbAr, ...customerAr, ...safetyAr, ...payAr, ...ar },
 };
 
 /**

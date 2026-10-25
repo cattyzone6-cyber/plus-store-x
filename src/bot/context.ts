@@ -12,6 +12,7 @@ export interface AdminInfo {
   user_id: string;
   role: 'owner' | 'support';
   email: string;
+  permissions?: Record<string, boolean> | null;
 }
 
 /** Per-update state attached to the grammY context by the first middleware. */

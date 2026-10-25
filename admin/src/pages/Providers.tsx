@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, RefreshCw, PlugZap, Trash2, Pencil, ListTree } from 'lucide-react';
+import { Plus, RefreshCw, PlugZap, Trash2, Pencil, ListTree, Braces, FileJson } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
 import { useTx } from '../lib/i18n';
 import { ago, usd } from '../lib/format';
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loading, NumberInput, PageHeader, Select, Switch, Textarea, useToast } from '../components/ui';
+import { SpecDialog } from '../components/SpecDialog';
 
 interface Kind { kind: string; label: string; defaultBaseUrl: string; credentialFields: { key: string; label: string; secret: boolean }[] }
 interface Provider {
   id: string; name: string; kind: string; kind_label: string; base_url: string; enabled: boolean; config: Record<string, unknown>;
   sync_interval_minutes: number; last_sync_at: string | null; last_sync_status: string | null; last_sync_error: string | null;
   last_sync_stats: Record<string, number> | null; balance: number | null; balance_checked_at: string | null;
-  low_balance_threshold: number | null; rate_limited_until: string | null; sort: number;
+  low_balance_threshold: number | null; rate_limited_until: string | null; sort: number; delivery_minutes?: number | null;
   credentials: { key: string; label: string; secret: boolean; set: boolean; value: string }[];
   products: { total: number; removed: number; new: number };
   import_category_id: string | null; import_markup_percent: number | null; import_markup_fixed: number | null;
@@ -32,6 +33,7 @@ function ProviderDialog({ open, onClose, kinds, provider }: { open: boolean; onC
   const [enabled, setEnabled] = useState(provider?.enabled ?? true);
   const [interval, setInterval] = useState<number | null>(provider?.sync_interval_minutes ?? 10);
   const [threshold, setThreshold] = useState<number | null>(provider?.low_balance_threshold ?? null);
+  const [eta, setEta] = useState<number | null>(provider?.delivery_minutes ?? null);
   const [config, setConfig] = useState(JSON.stringify(provider?.config ?? {}, null, 2));
   // import defaults (empty = store-wide setting from Settings → Pricing)
   const [defCat, setDefCat] = useState(provider?.import_category_id ?? '');
@@ -47,7 +49,7 @@ function ProviderDialog({ open, onClose, kinds, provider }: { open: boolean; onC
     let cfg: Record<string, unknown> = {};
     try { cfg = config.trim() ? JSON.parse(config) : {}; } catch { setErr(tx('Advanced config must be valid JSON', 'الإعدادات المتقدمة يجب أن تكون JSON صحيحاً')); return; }
     const payload = {
-      name, kind, base_url: baseUrl, credentials: creds, enabled, sync_interval_minutes: interval ?? 10, low_balance_threshold: threshold, config: cfg,
+      name, kind, base_url: baseUrl, credentials: creds, enabled, sync_interval_minutes: interval ?? 10, low_balance_threshold: threshold, delivery_minutes: eta, config: cfg,
       import_category_id: defCat || null, import_markup_percent: markupPct, import_markup_fixed: markupFixed,
       import_min_margin_percent: minMargin, max_jump_percent: maxJump,
       import_description_en: descEn.trim() || null, import_description_ar: descAr.trim() || null,
@@ -80,6 +82,7 @@ function ProviderDialog({ open, onClose, kinds, provider }: { open: boolean; onC
           <div className="grid grid-cols-2 gap-3">
             <Field label={tx('Sync every (minutes)', 'المزامنة كل (دقيقة)')}><NumberInput value={interval} onChange={setInterval} min={1} /></Field>
             <Field label={tx('Low balance alert ($)', 'تنبيه انخفاض الرصيد ($)')}><NumberInput value={threshold} onChange={setThreshold} allowNull /></Field>
+            <Field label={tx('Typical delivery time (minutes)', 'وقت التسليم المعتاد (دقائق)')} hint={tx('For orders this provider prepares by hand. Customers see “usually arrives within ~N minutes”.', 'للطلبات التي يجهّزها المزوّد يدوياً. يرى الزبون «يصل عادةً خلال ~N دقيقة».')}><NumberInput value={eta} onChange={setEta} allowNull /></Field>
           </div>
           <Switch checked={enabled} onChange={setEnabled} label={tx('Enabled', 'مفعّل')} />
         </section>
@@ -123,6 +126,8 @@ export default function Providers() {
   const { run, busy } = useAction();
   const toast = useToast();
   const [edit, setEdit] = useState<Provider | null | 'new'>(null);
+  const [custom, setCustom] = useState(false);
+  const [specOf, setSpecOf] = useState<Provider | null>(null);
 
   if (list.isLoading || kinds.isLoading) return <Loading />;
   if (list.error) return <ErrorBox error={list.error} />;
@@ -131,14 +136,18 @@ export default function Providers() {
   return (
     <>
       <PageHeader title={tx('Providers', 'المزوّدون')} sub={tx('Supplier APIs the store buys from. Tokens are stored encrypted.', 'واجهات المزوّدين التي يشتري منها المتجر. تُحفظ التوكنات مشفّرة.')}
-        actions={<Button variant="primary" onClick={() => setEdit('new')}><Plus className="h-4 w-4" /> {tx('Add provider', 'إضافة مزوّد')}</Button>} />
+        actions={<>
+          <Button onClick={() => setCustom(true)}><Braces className="h-4 w-4" /> {tx('Custom API', 'API مخصّص')}</Button>
+          <Button variant="primary" onClick={() => setEdit('new')}><Plus className="h-4 w-4" /> {tx('Add provider', 'إضافة مزوّد')}</Button>
+        </>} />
       {providers.length === 0 && <Card><Empty>{tx('No providers yet.', 'لا يوجد مزوّدون بعد.')}</Empty></Card>}
       <div className="grid gap-4 md:grid-cols-2">
         {providers.map((p) => {
           const low = p.balance != null && p.low_balance_threshold != null && Number(p.balance) < Number(p.low_balance_threshold);
           return (
-            <Card key={p.id} title={<span className="flex flex-wrap items-center gap-2">{p.name} <Badge>{p.kind_label}</Badge> {!p.enabled && <Badge tone="red">{tx('disabled', 'معطّل')}</Badge>}</span>}
+            <Card key={p.id} title={<span className="flex flex-wrap items-center gap-2">{p.name} <Badge>{p.kind === 'spec' ? `${String((p.config?.spec as { name?: string } | undefined)?.name ?? 'API')} v${String((p.config?.spec as { version?: number } | undefined)?.version ?? '?')}` : p.kind_label}</Badge> {!p.enabled && <Badge tone="red">{tx('disabled', 'معطّل')}</Badge>}</span>}
               actions={<>
+                {p.kind === 'spec' && <Button size="sm" variant="ghost" onClick={() => setSpecOf(p)} aria-label={tx('Replace API definition', 'استبدال تعريف الـ API')} title={tx('Replace API definition', 'استبدال تعريف الـ API')}><FileJson className="h-3.5 w-3.5" /></Button>}
                 <Button size="sm" variant="ghost" onClick={() => setEdit(p)} aria-label={tx('Edit', 'تعديل')}><Pencil className="h-3.5 w-3.5" /></Button>
                 <Button size="sm" variant="ghost" aria-label={tx('Delete', 'حذف')} onClick={() => { if (confirm(tx(`Delete ${p.name}? Its products are unlinked from the store.`, `حذف ${p.name}؟ ستُفصل منتجاته عن المتجر.`))) void run('del', () => api(`/providers/${p.id}`, { method: 'DELETE' }), { success: tx('Deleted', 'تم الحذف'), invalidate: ['/providers'] }); }}><Trash2 className="h-3.5 w-3.5" /></Button>
               </>}>
@@ -166,6 +175,23 @@ export default function Providers() {
         })}
       </div>
       {edit && <ProviderDialog open onClose={() => setEdit(null)} kinds={kinds.data?.kinds ?? []} provider={edit === 'new' ? null : edit} />}
+      {custom && <SpecDialog open title={tx('Add a custom API provider', 'إضافة مزوّد بـ API مخصّص')} confirmLabel={tx('Add provider', 'إضافة المزوّد')}
+        onClose={() => setCustom(false)}
+        onDone={async (spec) => {
+          if (spec.kind !== 'provider') return void toast(tx('This definition is for a payment method — add it under Settings → Payments.', 'هذا التعريف لطريقة دفع — أضفه من الإعدادات ← المدفوعات.'));
+          if (!spec.base_url) return void toast(tx('The definition has no base_url.', 'لا يوجد base_url في التعريف.'));
+          const r = await run('addspec', () => api<{ provider: Provider }>('/providers', { body: { name: spec.name, kind: 'spec', base_url: spec.base_url, config: { spec } } }),
+            { success: tx('Added — now paste its API token', 'تمت الإضافة — الصق الآن توكن الـ API'), invalidate: ['/providers'] });
+          if (r) { setCustom(false); setEdit(r.provider); }
+        }} />}
+      {specOf && <SpecDialog open initial={specOf.config?.spec} title={tx(`API definition · ${specOf.name}`, `تعريف الـ API · ${specOf.name}`)} confirmLabel={tx('Save definition', 'حفظ التعريف')}
+        onClose={() => setSpecOf(null)}
+        onDone={async (spec) => {
+          if (spec.kind !== 'provider') return void toast(tx('This definition is for a payment method.', 'هذا التعريف لطريقة دفع.'));
+          const ok = await run('repspec', () => api(`/providers/${specOf.id}`, { method: 'PATCH', body: { config: { ...specOf.config, spec } } }),
+            { success: tx('Saved — the token was kept', 'تم الحفظ — بقي التوكن كما هو'), invalidate: ['/providers'] });
+          if (ok) setSpecOf(null);
+        }} />}
     </>
   );
 }
