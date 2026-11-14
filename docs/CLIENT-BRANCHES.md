@@ -42,7 +42,9 @@ git push
 
 After the push:
 
-1. **Sync client repo** force-pushes `client/owner1` to `OWNER/<their repo>@main`. The client's `main` always equals your branch exactly.
+1. **CI** runs on the pushed commit. Only when it passes does **Sync client repo** force-push that exact commit of
+   `client/owner1` to `OWNER/<their repo>@main` (if the branch moved on meanwhile, the newer commit's CI run syncs it).
+   The client's `main` always equals your branch exactly. A red CI means nothing reaches the client.
 2. The client's Cloudflare **Workers Builds** runs `npm run build` and `npx wrangler deploy`.
 3. If the update contains new files in `supabase/migrations/`, the client's **Database migrations** Action applies them. This needs the client's Supabase secrets to be set (see [SETUP-OWNER.md](SETUP-OWNER.md) step 2.3). Otherwise they paste the new SQL files by hand.
 

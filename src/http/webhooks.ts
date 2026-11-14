@@ -5,9 +5,9 @@ import { customSecretKey, getSecret, getSettings } from '../lib/settings';
 import { mapFields, SPEC_ID_RE, verifyWebhookSignature } from '../lib/spec';
 import { customCheckResult, customConfig, customSpec } from '../payments/custom';
 import { db, must } from '../lib/db';
-import { verifyNowpaymentsSignature, mapNowStatus, type NowPayment } from '../payments/nowpayments';
+import { verifyNowpaymentsSignature, type NowPayment } from '../payments/nowpayments';
 import { verifyBinancePayWebhook, parseBinancePayWebhook, type BinancePayWebhook } from '../payments/binancePay';
-import { checkDeposit, creditDeposit } from '../services/deposits';
+import { checkDeposit, creditDeposit, verifyDepositFromWebhook } from '../services/deposits';
 
 // Payment gateway callbacks, mounted at /webhook.
 export const paymentWebhooks = new Hono<{ Bindings: Env }>();
@@ -40,13 +40,12 @@ paymentWebhooks.post('/nowpayments', async (c) => {
     : null);
   if (!deposit) return c.json({ ok: true, ignored: true });
 
-  const res = mapNowStatus(body, deposit);
-  if (res.status === 'paid' && deposit.status !== 'paid') {
-    // credit even if the deposit expired on our side: the money arrived
-    app.waitUntil(creditDeposit(app, deposit.id, res.creditUsd ?? Number(deposit.amount_usd), { externalId: String(body.payment_id), meta: res.meta }).catch((e) => console.error('np credit failed', e)));
-  } else if (deposit.status === 'pending' || deposit.status === 'confirming') {
-    // let the regular check path handle partial / expired / failed
-    app.waitUntil(checkDeposit(app, deposit.id).then(() => undefined).catch((e) => console.error('np check failed', e)));
+  // never credit from the body: ask NOWPayments for this payment and act on its answer only
+  try {
+    await verifyDepositFromWebhook(app, deposit.id, { externalId: body.payment_id != null ? String(body.payment_id) : null });
+  } catch (e) {
+    console.error('np verify failed', deposit.id, (e as Error).message);
+    return c.json({ ok: false, error: 'verify failed' }, 503); // NOWPayments retries the IPN
   }
   return c.json({ ok: true });
 });
@@ -77,13 +76,13 @@ paymentWebhooks.post('/binance-pay', async (c) => {
     deposit = must(await db(c.env).from('deposits').select('*').eq('method', 'binance_pay').eq('reference', info.merchantTradeNo).maybeSingle(), 'bp deposit ref') as DepositRow | null;
   }
 
-  if (deposit && info.paid && deposit.status !== 'paid') {
-    app.waitUntil(creditDeposit(app, deposit.id, Number(deposit.amount_usd), {
-      externalId: deposit.external_id ?? info.prepayId,
-      meta: { transactionId: info.transactionId, binance_biz_status: body.bizStatus },
-    }).then(() => undefined).catch((e) => console.error('bp credit failed', e)));
-  } else if (deposit && info.closed && deposit.status === 'pending') {
-    app.waitUntil(checkDeposit(app, deposit.id).then(() => undefined).catch((e) => console.error('bp check failed', e)));
+  if (!deposit) return c.json({ returnCode: 'SUCCESS', returnMessage: null });
+  // never credit from the body: query the order from Binance Pay and act on its answer only
+  try {
+    await verifyDepositFromWebhook(app, deposit.id);
+  } catch (e) {
+    console.error('bp verify failed', deposit.id, (e as Error).message);
+    return c.json({ returnCode: 'FAIL', returnMessage: 'verify failed' }, 503); // Binance Pay retries
   }
   return c.json({ returnCode: 'SUCCESS', returnMessage: null });
 });

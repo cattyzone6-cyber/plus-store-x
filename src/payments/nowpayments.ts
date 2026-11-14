@@ -6,7 +6,7 @@ import { baseUrl, getSecret } from '../lib/settings';
 import { hmacSha512Hex, safeEqual } from '../lib/crypto';
 import { getEmojiResolver } from '../lib/emoji';
 import { raw, t } from '../lib/i18n';
-import { fmtUsd } from '../lib/money';
+import { fmtUsd, round2 } from '../lib/money';
 import { fetchJson, GatewayError, grossAmount, fmtAmount, minutesLeft, patchDeposit, type GatewayInput } from './util';
 
 // NOWPayments crypto invoices (USDT BEP20 = pay_currency 'usdtbsc' by default).
@@ -152,30 +152,71 @@ async function create(app: AppCtx, s: AppSettings, input: GatewayInput): Promise
   };
 }
 
-/** Map a NOWPayments status to our CheckResult. */
-export function mapNowStatus(p: NowPayment, deposit: Pick<DepositRow, 'amount_usd'>): CheckResult {
-  const meta = { now_status: p.payment_status, actually_paid: p.actually_paid ?? null, pay_amount: p.pay_amount ?? null, outcome_amount: p.outcome_amount ?? null };
+type NowDeposit = Pick<DepositRow, 'amount_usd' | 'pay_amount' | 'pay_currency' | 'reference'>;
+
+/**
+ * Map a NOWPayments payment (as returned by GET /payment/:id — never a webhook body) to our CheckResult.
+ *
+ * - Only `finished` is paid. `confirmed` means the coins are on-chain but NOWPayments has not settled
+ *   them yet; it can still end as partially_paid / failed, so it stays pending.
+ * - The credit is the share of the requested credit that was actually paid:
+ *   amount_usd × actually_paid / pay_amount (so the fee stays proportional). Overpaid → more credit,
+ *   underpaid `finished` → less credit. No `actually_paid` → admin review, never the requested amount.
+ * - A payment whose order_id / coin is not this deposit's goes to admin review.
+ */
+export function mapNowStatus(p: NowPayment, deposit: NowDeposit): CheckResult {
+  const expected = Number(p.pay_amount ?? deposit.pay_amount ?? 0);
+  const paid = Number(p.actually_paid ?? 0);
+  const ratio = expected > 0 && paid > 0 ? paid / expected : 0;
+  const suggested = ratio > 0 ? round2(Number(deposit.amount_usd) * ratio) : 0;
+  const meta: Record<string, unknown> = {
+    now_status: p.payment_status, now_payment_id: String(p.payment_id), actually_paid: p.actually_paid ?? null,
+    pay_amount: p.pay_amount ?? null, outcome_amount: p.outcome_amount ?? null,
+  };
+  const review = (reason: string): CheckResult => ({ status: 'pending', meta: { ...meta, partial: true, review_reason: reason, received: paid, suggested_credit: suggested } });
+
+  const mismatch = (p.order_id != null && deposit.reference != null && String(p.order_id) !== deposit.reference)
+    || (p.pay_currency != null && deposit.pay_currency != null && normaliseCoin(p.pay_currency) !== normaliseCoin(deposit.pay_currency));
+
   switch (p.payment_status) {
-    case 'finished':
-    case 'confirmed':
-      return { status: 'paid', creditUsd: Number(deposit.amount_usd), externalId: String(p.payment_id), meta };
+    case 'finished': {
+      if (mismatch) return review('mismatch');
+      if (!(ratio > 0)) return review('unknown_amount');
+      const credit = suggested;
+      if (!(credit > 0)) return review('unknown_amount');
+      return {
+        status: 'paid', creditUsd: credit, externalId: String(p.payment_id),
+        meta: { ...meta, ...(ratio > 1.0001 ? { overpaid: true } : ratio < 0.9999 ? { underpaid: true } : {}) },
+      };
+    }
+    case 'partially_paid':
+      return review(mismatch ? 'mismatch' : 'partial');
     case 'expired':
       return { status: 'expired', meta };
     case 'failed':
     case 'refunded':
       return { status: 'failed', meta };
-    case 'partially_paid':
-      return { status: 'pending', meta: { ...meta, partial: true } };
-    default: // waiting, confirming, sending
+    default: // waiting, confirming, confirmed, sending
       return { status: 'pending', meta };
   }
 }
 
-async function check(app: AppCtx, s: AppSettings, deposit: DepositRow): Promise<CheckResult> {
-  if (!deposit.external_id) return { status: 'pending' };
-  const p = await fetchJson<NowPayment>(`${apiBase(s)}/payment/${encodeURIComponent(deposit.external_id)}`, {
+/**
+ * Ask NOWPayments for the payment's current state. `externalId` lets a webhook name a re-payment
+ * NOWPayments created under a new payment_id; it must still carry this deposit's order_id.
+ */
+async function check(app: AppCtx, s: AppSettings, deposit: DepositRow, hint?: { externalId?: string | null }): Promise<CheckResult> {
+  const id = hint?.externalId || deposit.external_id;
+  if (!id) return { status: 'pending' };
+  const p = await fetchJson<NowPayment>(`${apiBase(s)}/payment/${encodeURIComponent(id)}`, {
     headers: { 'x-api-key': await apiKey(app.env) },
   });
+  if (!p || String(p.payment_id) !== String(id)) throw new GatewayError('NOWPayments returned another payment', undefined, p);
+  // a payment id that is not the one we created must prove it belongs to this deposit
+  if (id !== deposit.external_id && (!deposit.reference || String(p.order_id ?? '') !== deposit.reference)) {
+    console.error('NOWPayments payment does not belong to deposit', deposit.id, id);
+    return { status: 'pending' };
+  }
   return mapNowStatus(p, deposit);
 }
 
