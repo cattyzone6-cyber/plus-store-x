@@ -132,7 +132,12 @@ pending_payment ──(wallet pay: order_pay_wallet)──▶ paid ──▶ pro
 - **Payment webhooks.**
   - NOWPayments: HMAC-SHA512 (`x-nowpayments-sig`) over the sorted JSON body, using the IPN secret.
   - Binance Pay: RSA-SHA256 signature checked against Binance's certificate.
-  - Either way, amounts are re-checked against the deposit before crediting.
+  - A signed webhook is only a nudge. Before crediting, the Worker asks the provider's API again
+    (`GET /payment/:id` at NOWPayments, the order query at Binance Pay) and acts on that answer alone.
+  - Only the final paid state counts: NOWPayments `finished` (not `confirmed`), Binance Pay `PAID`.
+  - The credit is what actually arrived: `amount_usd × actually_paid / pay_amount`. Partial payments,
+    payments without an amount and payments that don't match the deposit (order id, coin, amount) go to admin review.
+  - If the provider can't be reached, the webhook answers 503 so the provider retries.
 - **Admin API.** A Supabase Auth JWT (verified with Supabase), plus a row in `admins` or an email listed in `OWNER_EMAILS`. Roles: `owner` (everything) and `support` (orders, tickets, deposits review, users — no providers, payments, settings or admins). Mutations are written to `audit_log`.
 - **Sign-ups.** Public sign-ups are disabled in Supabase Auth. Admins are created by the owner.
 - **Landing page.** Admin-supplied URLs and colors are sanitized before rendering.

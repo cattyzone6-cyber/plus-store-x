@@ -25,11 +25,13 @@ describe('NOWPayments IPN signature', () => {
     expect(await verifyNowpaymentsSignature(secret, body, null)).toBe(false);
   });
 
-  it('maps statuses', () => {
-    expect(mapNowStatus({ payment_id: 1, payment_status: 'finished' }, { amount_usd: 10 })).toMatchObject({ status: 'paid', creditUsd: 10, externalId: '1' });
-    expect(mapNowStatus({ payment_id: 1, payment_status: 'partially_paid', actually_paid: 4 }, { amount_usd: 10 })).toMatchObject({ status: 'pending', meta: { partial: true } });
-    expect(mapNowStatus({ payment_id: 1, payment_status: 'expired' }, { amount_usd: 10 }).status).toBe('expired');
-    expect(mapNowStatus({ payment_id: 1, payment_status: 'waiting' }, { amount_usd: 10 }).status).toBe('pending');
+  it('maps statuses (only finished is paid; credit = what actually arrived)', () => {
+    const d = { amount_usd: 10, pay_amount: 10.3, pay_currency: 'USDTBSC', reference: 'DABC' };
+    expect(mapNowStatus({ payment_id: 1, payment_status: 'finished', pay_amount: 10.3, actually_paid: 10.3 }, d)).toMatchObject({ status: 'paid', creditUsd: 10, externalId: '1' });
+    expect(mapNowStatus({ payment_id: 1, payment_status: 'confirmed', pay_amount: 10.3, actually_paid: 10.3 }, d).status).toBe('pending');
+    expect(mapNowStatus({ payment_id: 1, payment_status: 'partially_paid', actually_paid: 4 }, d)).toMatchObject({ status: 'pending', meta: { partial: true } });
+    expect(mapNowStatus({ payment_id: 1, payment_status: 'expired' }, d).status).toBe('expired');
+    expect(mapNowStatus({ payment_id: 1, payment_status: 'waiting' }, d).status).toBe('pending');
   });
 });
 

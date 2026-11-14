@@ -8,38 +8,86 @@
 # as a repository secret (name = deploy_key_secret). The client's main branch is
 # force-updated to match the client branch exactly: clients must not commit to it.
 # Only the pushed client branch is ever sent; main and other clients' branches never leave this repo.
+#
+# A push to a client branch deploys to a live store, so nothing is mirrored until CI has passed on
+# that exact commit: this workflow starts when the CI workflow finishes (workflow_run), and mirrors
+# the tested SHA only if CI succeeded and the branch has not moved on since. A manual run checks
+# that the branch tip has a green CI run before mirroring it.
 
 name: Sync client repo
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches:
       - 'client/**'
   workflow_dispatch:
     inputs:
       branch:
-        description: 'Client branch to mirror (e.g. client/owner1)'
+        description: 'Client branch to mirror (e.g. client/owner1); its tip must have a green CI run'
         required: true
 
+permissions:
+  contents: read
+  actions: read
+
 concurrency:
-  group: sync-${{ github.event.inputs.branch || github.ref_name }}
+  group: sync-${{ github.event.inputs.branch || github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
   plan:
+    # only CI runs for pushes to this repo's own client branches (never PRs or forks)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
       found: ${{ steps.pick.outputs.found }}
+      sha: ${{ steps.gate.outputs.sha }}
     steps:
-      - uses: actions/checkout@v5
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.event.inputs.branch || github.event.workflow_run.head_branch }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          case "$BRANCH" in client/*) ;; *) echo "::error::$BRANCH is not a client branch"; exit 1 ;; esac
+          tip=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
+          if [ "$EVENT" = "workflow_run" ]; then
+            sha="$RUN_SHA"
+            if [ "$tip" != "$sha" ]; then
+              echo "::notice::$BRANCH moved on to $tip after CI passed on $sha; its own CI run will sync it."
+              echo "sha=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            sha="$tip"
+            ok=$(gh run list -R "$REPO" --workflow ci.yml --commit "$sha" --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')
+            if [ "${ok:-0}" -eq 0 ]; then
+              echo "::error::CI has not passed on $BRANCH@$sha — not mirroring it."
+              exit 1
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: steps.gate.outputs.sha != ''
         with:
+          ref: ${{ steps.gate.outputs.sha }}
           sparse-checkout: .github/clients.json
           sparse-checkout-cone-mode: false
 
       - id: pick
+        if: steps.gate.outputs.sha != ''
         env:
-          BRANCH: ${{ github.event.inputs.branch || github.ref_name }}
+          BRANCH: ${{ github.event.inputs.branch || github.event.workflow_run.head_branch }}
         run: |
           matrix=$(jq -c --arg b "$BRANCH" '[.[] | select(.branch == $b)]' .github/clients.json)
           count=$(echo "$matrix" | jq 'length')
@@ -53,23 +101,25 @@ jobs:
 
   push:
     needs: plan
-    if: needs.plan.outputs.found == 'true'
+    if: needs.plan.outputs.found == 'true' && needs.plan.outputs.sha != ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         client: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ matrix.client.branch }}
+          ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Push to client repo
         env:
           DEPLOY_KEY: ${{ secrets[matrix.client.deploy_key_secret] }}
           TARGET_REPO: ${{ matrix.client.repo }}
           SOURCE_BRANCH: ${{ matrix.client.branch }}
+          SHA: ${{ needs.plan.outputs.sha }}
         run: |
           if [ -z "$DEPLOY_KEY" ]; then
             echo "::error::Secret ${{ matrix.client.deploy_key_secret }} is not set for client ${{ matrix.client.name }}"
@@ -81,8 +131,8 @@ jobs:
           ssh-keyscan -t ed25519,rsa github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/client_key -o IdentitiesOnly=yes"
           git remote add client "git@github.com:${TARGET_REPO}.git"
-          git push --force client "HEAD:refs/heads/main"
-          echo "::notice::Mirrored $SOURCE_BRANCH → $TARGET_REPO@main ($(git rev-parse --short HEAD))"
+          git push --force client "$SHA:refs/heads/main"
+          echo "::notice::Mirrored $SOURCE_BRANCH@${SHA:0:7} (CI green) → $TARGET_REPO@main"
 
       - name: Clean up key
         if: always()
