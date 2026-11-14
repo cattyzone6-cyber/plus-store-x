@@ -6,7 +6,7 @@ import { baseUrl, getSecret } from '../lib/settings';
 import { b64decode, hmacSha512Hex, randomToken } from '../lib/crypto';
 import { getEmojiResolver } from '../lib/emoji';
 import { t, raw } from '../lib/i18n';
-import { fmtUsd } from '../lib/money';
+import { fmtUsd, round2 } from '../lib/money';
 import { fetchJson, GatewayError, grossAmount, fmtAmount, minutesLeft, patchDeposit, type GatewayInput } from './util';
 
 // Binance Pay MERCHANT API (requires a Binance Pay merchant account).
@@ -112,7 +112,7 @@ async function create(app: AppCtx, s: AppSettings, input: GatewayInput): Promise
   return { deposit, html, payUrl, imageUrl: data.qrcodeLink, canCheck: true };
 }
 
-interface QueryOrderData {
+export interface QueryOrderData {
   merchantTradeNo: string;
   prepayId: string;
   transactionId?: string;
@@ -122,20 +122,43 @@ interface QueryOrderData {
   transactTime?: number;
 }
 
+type BinanceDeposit = Pick<DepositRow, 'amount_usd' | 'fee_usd' | 'pay_amount' | 'pay_currency' | 'external_id' | 'reference' | 'meta'>;
+
+/**
+ * Map a Binance Pay order (as returned by the order query API — never a webhook body) to our CheckResult.
+ * Only PAID counts. Binance Pay orders are paid in full or not at all, so the credit is the requested
+ * credit scaled by the amount Binance reports (orderAmount / what we asked for); an order whose
+ * amount, currency, prepayId or merchantTradeNo is not this deposit's goes to admin review.
+ */
+export function mapBinanceOrder(data: QueryOrderData, deposit: BinanceDeposit): CheckResult {
+  const meta: Record<string, unknown> = { transactionId: data.transactionId ?? null, binance_status: data.status, binance_order_amount: data.orderAmount ?? null };
+  switch (data.status) {
+    case 'PAID': {
+      const asked = Number(deposit.pay_amount ?? grossAmount(deposit));
+      const got = Number(data.orderAmount);
+      const wantTradeNo = (deposit.meta?.merchantTradeNo as string | undefined) ?? null;
+      const mismatch = !(got > 0) || !(asked > 0)
+        || Math.abs(got - asked) > 0.01
+        || (data.currency != null && data.currency.toUpperCase() !== (deposit.pay_currency ?? 'USDT').toUpperCase())
+        || (deposit.external_id != null && data.prepayId != null && String(data.prepayId) !== deposit.external_id)
+        || (wantTradeNo != null && data.merchantTradeNo != null && data.merchantTradeNo !== wantTradeNo);
+      if (mismatch) return { status: 'pending', meta: { ...meta, partial: true, review_reason: 'mismatch', received: got || 0, suggested_credit: 0 } };
+      return { status: 'paid', creditUsd: round2(Number(deposit.amount_usd) * (got / asked)), externalId: deposit.external_id ?? String(data.prepayId), meta };
+    }
+    case 'EXPIRED':
+    case 'CANCELED':
+      return { status: 'expired', meta };
+    case 'ERROR':
+      return { status: 'failed', meta };
+    default: // INITIAL, PENDING, REFUNDING, REFUNDED (a refund before we credited is not money in)
+      return { status: 'pending', meta };
+  }
+}
+
 async function check(app: AppCtx, _s: AppSettings, deposit: DepositRow): Promise<CheckResult> {
   const merchantTradeNo = (deposit.meta?.merchantTradeNo as string | undefined) ?? deposit.reference ?? undefined;
   const data = await call<QueryOrderData>(app.env, '/binancepay/openapi/v2/order/query', deposit.external_id ? { prepayId: deposit.external_id } : { merchantTradeNo });
-  switch (data.status) {
-    case 'PAID':
-      return { status: 'paid', creditUsd: Number(deposit.amount_usd), externalId: deposit.external_id ?? data.prepayId, meta: { transactionId: data.transactionId, binance_status: data.status } };
-    case 'EXPIRED':
-    case 'CANCELED':
-      return { status: 'expired' };
-    case 'ERROR':
-      return { status: 'failed' };
-    default:
-      return { status: 'pending' };
-  }
+  return mapBinanceOrder(data, deposit);
 }
 
 export const binancePay: PaymentGateway = {

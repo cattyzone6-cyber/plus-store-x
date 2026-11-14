@@ -47,6 +47,10 @@ export interface PaymentGateway {
   /** min deposit for this method in USD */
   minAmount(s: AppSettings): number;
   create(app: AppCtx, s: AppSettings, input: CreateDepositInput): Promise<DepositInstructions>;
-  /** poll / verify a pending deposit (cron + "I've paid" button) */
-  check?(app: AppCtx, s: AppSettings, deposit: DepositRow): Promise<CheckResult>;
+  /**
+   * Ask the provider for the deposit's real state (cron, "I've paid" button, webhooks).
+   * Must call the provider's API: a webhook body is never proof of payment.
+   * `hint.externalId`: a payment id a signed webhook named (must still be proven to be this deposit's).
+   */
+  check?(app: AppCtx, s: AppSettings, deposit: DepositRow, hint?: { externalId?: string | null }): Promise<CheckResult>;
 }

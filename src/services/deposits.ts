@@ -218,14 +218,47 @@ async function applyCheckResult(app: AppCtx, s: AppSettings, d: DepositRow, res:
         const user = await getUser(env, d.user_id);
         const em = await getEmojiResolver(env, s);
         if (user) await notifyUser(env, user.id, t(s, user.lang, 'pay_partial_review', { reference: d.reference ?? '' }, em));
+        const title = REVIEW_TITLES[String(res.meta.review_reason ?? 'partial')] ?? REVIEW_TITLES.partial;
+        const suggested = Number(res.meta.suggested_credit ?? 0);
         await notifyAdmins(env, 'deposit_review',
-          `⚠️ <b>Partial payment</b> — ${methodLabel(d.method)}\nRef <code>${d.reference}</code>, expected ${fmtAmount(d.pay_amount)} ${d.pay_currency ?? ''}, received ${fmtAmount(Number(res.meta.received ?? res.meta.actually_paid ?? 0))}\n` +
+          `⚠️ <b>${title}</b> — ${methodLabel(d.method)}\nRef <code>${d.reference}</code>, expected ${fmtAmount(d.pay_amount)} ${d.pay_currency ?? ''}, received ${fmtAmount(Number(res.meta.received ?? res.meta.actually_paid ?? 0))}\n` +
+          (suggested > 0 ? `Credit for what arrived: ${fmtUsd(suggested)}\n` : '') +
           `User: <code>${d.user_id}</code>\nApprove with a custom amount in the admin panel → Deposits.`,
           reviewKeyboard(d.id));
       }
       break;
   }
   return (await getDeposit(env, d.id)) ?? d;
+}
+
+const REVIEW_TITLES: Record<string, string> = {
+  partial: 'Partial payment',
+  mismatch: 'Payment does not match this deposit',
+  unknown_amount: 'Paid, but the provider gave no amount',
+};
+
+/** Closed deposits a provider may still confirm as paid (the money arrived late). Never 'rejected'. */
+const LATE_CREDIT_STATUSES = ['expired', 'cancelled', 'failed'];
+
+/**
+ * A signed provider webhook named this deposit. The body is only a nudge: we ask the provider's API
+ * again (gateway.check) and act on that answer alone, so a forged, stale or replayed body credits
+ * nothing it should not. Crediting stays idempotent (deposit_credit locks the row and skips paid ones).
+ * Throws when the provider cannot be asked, so the webhook fails and the provider retries.
+ */
+export async function verifyDepositFromWebhook(app: AppCtx, depositId: string, hint?: { externalId?: string | null }): Promise<DepositRow> {
+  const d = await getDeposit(app.env, depositId);
+  if (!d) throw new DepositError('NOT_FOUND');
+  if (d.status === 'paid') return d; // replayed webhook
+  const open = d.status === 'pending' || d.status === 'confirming';
+  if (!open && !LATE_CREDIT_STATUSES.includes(d.status)) return d;
+  const gw = getGateway(d.method);
+  if (!gw.check) return d;
+  const s = await getSettings(app.env);
+  const res = await gw.check(app, s, d, hint);
+  // a closed deposit only reopens for money the provider confirms (in full, or partly → admin review)
+  if (!open && res.status !== 'paid' && !res.meta?.partial) return d;
+  return applyCheckResult(app, s, d, res);
 }
 
 /** Verify a pending deposit now ("I've paid" button). Returns the latest row. */
