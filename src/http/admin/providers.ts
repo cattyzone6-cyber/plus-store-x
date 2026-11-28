@@ -113,7 +113,7 @@ providerRoutes.post('/providers', async (c) => {
       credentials_enc: Object.keys(creds).length ? await encryptJson(creds, c.env.ENCRYPTION_KEY) : null,
       enabled: b.enabled ?? true,
       config: b.config ?? {},
-      sync_interval_minutes: b.sync_interval_minutes ?? 60,
+      sync_interval_minutes: b.sync_interval_minutes ?? 120,
       low_balance_threshold: b.low_balance_threshold ?? null,
       delivery_minutes: b.delivery_minutes ?? null,
       sort: b.sort ?? 0,
