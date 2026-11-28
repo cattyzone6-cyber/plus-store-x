@@ -10,7 +10,7 @@ import { paymentWebhooks } from './http/webhooks';
 import { adminApi } from './http/admin';
 import { resellerApi } from './http/reseller';
 import { landing } from './http/landing';
-import { CRON_STEPS, runCron, runCronStep } from './cron';
+import { runCron, runCronStep, stepsDue } from './cron';
 import { callInternal, captureLoopback, hasLoopback, isInternalRequest } from './lib/loopback';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -96,12 +96,13 @@ export default {
     captureLoopback(ctx);
     const appCtx: AppCtx = { env, waitUntil: (p) => ctx.waitUntil(p) };
     const now = controller.scheduledTime;
+    const names = stepsDue(now);
     if (!hasLoopback()) {
-      ctx.waitUntil(runCron(appCtx, new Date(now)));
+      ctx.waitUntil(runCron(appCtx, new Date(now), names));
       return;
     }
-    // fan out: one invocation per step
-    await Promise.all(Object.keys(CRON_STEPS).map((name) =>
+    // fan out: one invocation per due step
+    await Promise.all(names.map((name) =>
       callInternal(env, `/__internal/cron/${name}`, { now }).catch((e) => {
         console.error(`cron dispatch ${name} failed, running inline`, e);
         return runCronStep(appCtx, name, new Date(now));

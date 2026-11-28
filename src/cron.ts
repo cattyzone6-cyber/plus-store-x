@@ -12,14 +12,6 @@ import { askForRatings } from './services/ratings';
 import { runFavoriteAlerts } from './services/favorites';
 import { runDailySummary } from './services/dailySummary';
 
-/** Returns true (and records the run) when `key` has not run for `minutes`. */
-async function due(app: AppCtx, key: string, minutes: number, now: Date): Promise<boolean> {
-  const row = must(await db(app.env).from('cron_state').select('last_run').eq('key', key).maybeSingle(), 'cron_state') as { last_run: string } | null;
-  if (row && now.getTime() - new Date(row.last_run).getTime() < minutes * 60_000 - 5_000) return false;
-  await db(app.env).from('cron_state').upsert({ key, last_run: now.toISOString() });
-  return true;
-}
-
 async function step(name: string, fn: () => Promise<unknown>): Promise<void> {
   try {
     await fn();
@@ -44,25 +36,37 @@ export const CRON_STEPS: Record<string, (app: AppCtx, now: Date) => Promise<unkn
   broadcasts: (app) => continueBroadcasts(app), // free plan; paid plan re-enqueues itself
   sync: (app) => syncDueProviders(app),
   alerts: (app) => runAlerts(app),
-  // "how was your order?" a day after delivery; every 10 minutes is plenty
-  ratings: async (app, now) => { if (now.getUTCMinutes() % 10 === 0) await askForRatings(app); },
-  favorites: async (app, now) => { // price drops on saved favorites, every 10 minutes
-    if (await due(app, 'favorites', 10, now)) await runFavoriteAlerts(app);
-  },
+  // maintenance steps already run every 15 minutes via stepsDue()
+  ratings: (app) => askForRatings(app),
+  favorites: (app) => runFavoriteAlerts(app),
   slow: async (app, now) => {
-    if (await due(app, 'balances', 30, now)) await checkProviderBalances(app);
-    if (await due(app, 'giveaways', 5, now)) await finishDueGiveaways(app);
+    if (now.getUTCMinutes() % 30 === 0) await checkProviderBalances(app);
+    await finishDueGiveaways(app);
   },
 };
+
+// Gate steps on the clock so idle stores don't burn Supabase egress & log quota every minute:
+// - deposits every 2 min, orders every 3 min, maintenance every 15 min.
+export const FAST_CRON_STEPS = ['orders', 'deposits'] as const;
+export const SLOW_CRON_STEPS = ['reminders', 'summary', 'broadcasts', 'sync', 'alerts', 'ratings', 'favorites', 'slow'] as const;
+
+export function stepsDue(now: Date | number): string[] {
+  const minute = typeof now === 'number' ? new Date(now).getUTCMinutes() : now.getUTCMinutes();
+  const due: string[] = [];
+  if (minute % 3 === 0) due.push('orders');
+  if (minute % 2 === 0) due.push('deposits');
+  if (minute % 15 === 0) due.push(...SLOW_CRON_STEPS);
+  return due;
+}
 
 export async function runCronStep(app: AppCtx, name: string, now: Date): Promise<void> {
   const fn = CRON_STEPS[name];
   if (fn) await step(name, () => fn(app, now));
 }
 
-/** Fallback when no loopback is available (e.g. old runtimes): every step in this invocation. */
-export async function runCron(app: AppCtx, now: Date): Promise<void> {
-  for (const name of Object.keys(CRON_STEPS)) await runCronStep(app, name, now);
+/** Fallback when no loopback is available (e.g. old runtimes): the due steps in this invocation. */
+export async function runCron(app: AppCtx, now: Date, names: readonly string[] = Object.keys(CRON_STEPS)): Promise<void> {
+  for (const name of names) await runCronStep(app, name, now);
 }
 
 /** Recover orders that were paid but never fulfilled, and poll async provider orders. */

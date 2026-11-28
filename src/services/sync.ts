@@ -1,4 +1,4 @@
-import type { AppCtx } from '../env';
+import type { AppCtx, Env } from '../env';
 import type { ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow } from '../types';
 import type { NormalizedProduct } from '../providers/types';
 import { ProviderError } from '../providers/types';
@@ -22,6 +22,48 @@ export interface SyncStats {
   priceChanged: number;
   productsUpdated?: number;
   errors?: string[];
+}
+
+/** Provider feeds change all day; an owner digest is useful, a message every sync is not. */
+export const CATALOG_NOTICE_INTERVAL_MS = 6 * 60 * 60_000;
+
+export function catalogNoticeDue(lastNotifiedAt: string | null, nowMs: number): boolean {
+  if (!lastNotifiedAt) return true;
+  const last = new Date(lastNotifiedAt).getTime();
+  return !Number.isFinite(last) || nowMs - last >= CATALOG_NOTICE_INTERVAL_MS;
+}
+
+export interface CatalogNoticeInput {
+  /** Deliberately ignored: unlinked provider products are not this store's products. */
+  added: number;
+  linkedRemoved: { name: string }[];
+  linkedCostChanges: { name: string; from: number; to: number }[];
+  jumps: { name: string; from: number; to: number }[];
+  belowMargin: string[];
+  resumed: string[];
+}
+
+/** Only changes to products actually sold in the store are worth an admin message. */
+export function catalogNoticeLines(c: CatalogNoticeInput): string[] {
+  const lines: string[] = [];
+  if (c.linkedRemoved.length) lines.push(`🗑️ <b>Removed by provider (linked):</b>\n${c.linkedRemoved.slice(0, 15).map((r) => `• ${escapeHtml(r.name)}`).join('\n')}`);
+  if (c.linkedCostChanges.length) lines.push(`💱 <b>Cost changes ≥10% (linked):</b>\n${c.linkedCostChanges.slice(0, 15).map((x) => `• ${escapeHtml(x.name)}: ${fmtUsd(x.from)} → ${fmtUsd(x.to)}`).join('\n')}`);
+  if (c.jumps.length) lines.push(`⏸️ <b>Paused — cost jumped (accept in admin → Products → Paused):</b>\n${c.jumps.slice(0, 15).map((j) => `• ${escapeHtml(j.name)}: ${fmtUsd(j.from)} → ${fmtUsd(j.to)}`).join('\n')}`);
+  if (c.belowMargin.length) lines.push(`⏸️ <b>Paused — your fixed price is below the minimum margin:</b>\n${c.belowMargin.slice(0, 15).map((n) => `• ${escapeHtml(n)}`).join('\n')}`);
+  if (c.resumed.length) lines.push(`▶️ <b>Resumed (margin OK again):</b>\n${c.resumed.slice(0, 15).map((n) => `• ${escapeHtml(n)}`).join('\n')}`);
+  return lines;
+}
+
+/** Persisted per provider so the throttle survives worker restarts. */
+async function catalogNoticeAllowed(env: Env, providerId: string, nowMs: number): Promise<boolean> {
+  const key = `catalog_notice:${providerId}`;
+  const row = must(
+    await db(env).from('cron_state').select('last_run').eq('key', key).maybeSingle(),
+    'catalog notice state',
+  ) as { last_run: string } | null;
+  if (!catalogNoticeDue(row?.last_run ?? null, nowMs)) return false;
+  await db(env).from('cron_state').upsert({ key, last_run: new Date(nowMs).toISOString() });
+  return true;
 }
 
 const CHUNK = 200;
@@ -136,11 +178,15 @@ export async function syncProvider(app: AppCtx, providerId: string): Promise<Syn
       if (changed) stats.updated++;
       if (ex.is_removed) stats.restored++;
       const oldCost = ex.cost == null ? null : Number(ex.cost);
-      if (oldCost != null && p.cost != null && Math.abs(oldCost - p.cost) > 0.00005) {
+      const costMoved = (oldCost == null) !== (p.cost == null)
+        || (oldCost != null && p.cost != null && Math.abs(oldCost - p.cost) > 0.00005);
+      if (costMoved && oldCost != null && p.cost != null) {
         stats.priceChanged++;
         if (oldCost > 0 && Math.abs(p.cost - oldCost) / oldCost >= COST_ALERT_RATIO) costChanges.push({ ppId: ex.id, name: p.name, from: oldCost, to: p.cost });
       }
       if (isAvailable && (!ex.is_available || ex.is_removed)) backInStock.push(ex.id);
+      const stockMoved = (ex.stock ?? null) !== (p.stock ?? null);
+      if (!changed && !ex.is_removed && ex.is_available === isAvailable && !stockMoved && !costMoved) continue;
       upserts.push({ ...base, last_changed_at: changed ? now : ex.last_changed_at });
     }
     stats.total = seen.size;
@@ -155,11 +201,12 @@ export async function syncProvider(app: AppCtx, providerId: string): Promise<Syn
     }
 
     // ── linked store products ──
-    const ppIds = existing.map((r) => r.id); // new rows cannot be linked yet
-    const linkedSources: ProductSourceRow[] = [];
-    for (const c of chunks(ppIds)) {
-      linkedSources.push(...(must(await db(env).from('product_sources').select('*').eq('kind', 'provider').in('provider_product_id', c), 'linked') as ProductSourceRow[]));
-    }
+    const linkedRaw = must(
+      await db(env).from('product_sources').select('*, provider_products!inner(provider_id)')
+        .eq('kind', 'provider').eq('provider_products.provider_id', prov.id),
+      'linked',
+    ) as (ProductSourceRow & { provider_products?: unknown })[];
+    const linkedSources = linkedRaw.map(({ provider_products: _pp, ...s }) => s as ProductSourceRow);
     const linkedPp = new Set(linkedSources.map((s) => s.provider_product_id!));
     const productIds = [...new Set(linkedSources.map((s) => s.product_id))];
 
@@ -180,24 +227,18 @@ export async function syncProvider(app: AppCtx, providerId: string): Promise<Syn
     }
     const guards = await applyPriceGuards(env, await getSettings(env), prov, products, allSources, costByPp);
 
-    // ── notifications ──
-    const lines: string[] = [];
-    if (stats.added) {
-      const names = inserts.slice(0, 15).map((r) => `• ${escapeHtml(String(r.name))}`);
-      lines.push(`🆕 <b>${stats.added} new product(s)</b>${names.length ? `\n${names.join('\n')}` : ''}${stats.added > 15 ? '\n…' : ''}`);
+    // ── notifications: linked products only, at most one digest per provider per 6h ──
+    const lines = catalogNoticeLines({
+      added: stats.added,
+      linkedRemoved: gone.filter((r) => linkedPp.has(r.id)),
+      linkedCostChanges: costChanges.filter((c) => linkedPp.has(c.ppId)),
+      jumps: guards.jumps,
+      belowMargin: guards.belowMargin,
+      resumed: guards.resumed,
+    });
+    if (lines.length && await catalogNoticeAllowed(env, prov.id, Date.now())) {
+      await notifyAdmins(env, 'catalog_changes', `📦 <b>${escapeHtml(prov.name)}</b> catalog sync\n\n${lines.join('\n\n')}`);
     }
-    const goneLinked = gone.filter((r) => linkedPp.has(r.id));
-    if (goneLinked.length) lines.push(`🗑️ <b>Removed by provider (linked):</b>\n${goneLinked.slice(0, 15).map((r) => `• ${escapeHtml(r.name)}`).join('\n')}`);
-    const costLinked = costChanges.filter((c) => linkedPp.has(c.ppId));
-    if (costLinked.length) {
-      lines.push(`💱 <b>Cost changes ≥10% (linked):</b>\n${costLinked.slice(0, 15).map((c) => `• ${escapeHtml(c.name)}: ${fmtUsd(c.from)} → ${fmtUsd(c.to)}`).join('\n')}`);
-    }
-    if (guards.jumps.length) {
-      lines.push(`⏸️ <b>Paused — cost jumped (accept in admin → Products → Paused):</b>\n${guards.jumps.slice(0, 15).map((j) => `• ${escapeHtml(j.name)}: ${fmtUsd(j.from)} → ${fmtUsd(j.to)}`).join('\n')}`);
-    }
-    if (guards.belowMargin.length) lines.push(`⏸️ <b>Paused — your fixed price is below the minimum margin:</b>\n${guards.belowMargin.slice(0, 15).map((n) => `• ${escapeHtml(n)}`).join('\n')}`);
-    if (guards.resumed.length) lines.push(`▶️ <b>Resumed (margin OK again):</b>\n${guards.resumed.slice(0, 15).map((n) => `• ${escapeHtml(n)}`).join('\n')}`);
-    if (lines.length) await notifyAdmins(env, 'catalog_changes', `📦 <b>${escapeHtml(prov.name)}</b> catalog sync\n\n${lines.join('\n\n')}`);
 
     // announced to customers / the channel by services/alerts.ts on the next cron tick
     const restockedProducts = [...new Set(linkedSources.filter((s) => backInStock.includes(s.provider_product_id!)).map((s) => s.product_id))];
