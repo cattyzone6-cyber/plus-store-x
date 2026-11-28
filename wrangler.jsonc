@@ -13,7 +13,8 @@
     "not_found_handling": "none"
   },
 
-  // One cron every minute; the worker decides internally what is due (sync, polling, giveaways...)
+  // One cron every minute; the worker runs critical work each minute and maintenance
+  // (sync, alerts, broadcasts, balances...) 4x an hour to protect free-plan quotas.
   "triggers": {
     "crons": ["* * * * *"]
   },

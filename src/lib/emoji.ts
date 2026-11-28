@@ -85,7 +85,7 @@ export interface EmojiResolver {
 }
 
 let cache: { at: number; rows: Map<string, EmojiRow> } | null = null;
-const TTL = 30_000;
+const TTL = 300_000;
 
 export function invalidateEmojis(): void {
   cache = null;

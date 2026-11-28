@@ -46,6 +46,20 @@ supabase/         migrations, local config, demo seed
 
 Job types: `fulfill_order`, `check_order`, `sync_provider`, `broadcast`, `deposit_credited`.
 
+### Free-plan quota profile
+
+The minute cron is deliberately split (`src/cron.ts → stepsDue`):
+
+- **Every minute:** `orders` and `deposits` only — payment/fulfilment latency matters.
+- **Every 15 minutes, on the quarter hour:** reminders, daily summary, broadcasts, provider sync,
+  customer alerts, ratings, favorites and balance/giveaway checks.
+
+Provider sync defaults to **hourly** (`providers.sync_interval_minutes`, changed by the migration
+`20261120000001_free_tier_lite.sql`); the owner can lower it per provider in the admin panel.
+Catalog admin messages are sent only for products linked to a store and at most once per provider
+every six hours. These limits keep Supabase egress and log ingestion inside the free plan even
+for a store with no sales.
+
 ## Data model (summary)
 
 | Table | Purpose |

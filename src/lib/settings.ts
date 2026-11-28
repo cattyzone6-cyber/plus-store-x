@@ -475,7 +475,7 @@ export function deepMerge<T>(base: T, over: unknown): T {
 
 // Per-isolate cache. Admin writes call invalidateSettings(); other isolates refresh within TTL.
 let cached: { at: number; value: AppSettings } | null = null;
-const TTL_MS = 20_000;
+const TTL_MS = 300_000;
 
 export async function getSettings(env: Env, fresh = false): Promise<AppSettings> {
   if (!fresh && cached && Date.now() - cached.at < TTL_MS) return cached.value;
