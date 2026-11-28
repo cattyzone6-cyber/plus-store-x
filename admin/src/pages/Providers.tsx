@@ -31,7 +31,7 @@ function ProviderDialog({ open, onClose, kinds, provider }: { open: boolean; onC
   const [baseUrl, setBaseUrl] = useState(provider?.base_url ?? k?.defaultBaseUrl ?? '');
   const [creds, setCreds] = useState<Record<string, string>>({});
   const [enabled, setEnabled] = useState(provider?.enabled ?? true);
-  const [interval, setInterval] = useState<number | null>(provider?.sync_interval_minutes ?? 120);
+  const [interval, setInterval] = useState<number | null>(provider?.sync_interval_minutes ?? 60);
   const [threshold, setThreshold] = useState<number | null>(provider?.low_balance_threshold ?? null);
   const [eta, setEta] = useState<number | null>(provider?.delivery_minutes ?? null);
   const [config, setConfig] = useState(JSON.stringify(provider?.config ?? {}, null, 2));
@@ -49,7 +49,7 @@ function ProviderDialog({ open, onClose, kinds, provider }: { open: boolean; onC
     let cfg: Record<string, unknown> = {};
     try { cfg = config.trim() ? JSON.parse(config) : {}; } catch { setErr(tx('Advanced config must be valid JSON', 'الإعدادات المتقدمة يجب أن تكون JSON صحيحاً')); return; }
     const payload = {
-      name, kind, base_url: baseUrl, credentials: creds, enabled, sync_interval_minutes: interval ?? 120, low_balance_threshold: threshold, delivery_minutes: eta, config: cfg,
+      name, kind, base_url: baseUrl, credentials: creds, enabled, sync_interval_minutes: interval ?? 60, low_balance_threshold: threshold, delivery_minutes: eta, config: cfg,
       import_category_id: defCat || null, import_markup_percent: markupPct, import_markup_fixed: markupFixed,
       import_min_margin_percent: minMargin, max_jump_percent: maxJump,
       import_description_en: descEn.trim() || null, import_description_ar: descAr.trim() || null,
