@@ -243,7 +243,7 @@ export async function fulfillOrder(app: AppCtx, orderId: number): Promise<void> 
     return;
   }
 
-  const options = (await loadOptions(env, [product])).get(product.id) ?? [];
+  const options = (await loadOptions(env, [product], { fullProviders: true })).get(product.id) ?? [];
   const pricing = priceProduct(product, options, s, null);
   const onFailure = product.on_failure ?? s.pricing.default_on_failure;
 

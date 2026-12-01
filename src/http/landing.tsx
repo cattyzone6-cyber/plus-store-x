@@ -2,10 +2,10 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { raw } from 'hono/html';
 import type { Env } from '../env';
-import type { CategoryRow, Lang } from '../types';
+import type { CategoryRow, Lang, ProductGroupRow, ProductRow } from '../types';
 import { getSettings, baseUrl, type AppSettings } from '../lib/settings';
 import { db, must } from '../lib/db';
-import { activeGroups, listAllProducts, productCounts } from '../services/catalog';
+import { UNCATEGORIZED, viewProducts } from '../services/catalog';
 import { publicReviews, type PublicReview } from '../services/ratings';
 import { fmtUsd } from '../lib/money';
 import { pick } from '../lib/i18n';
@@ -83,7 +83,18 @@ async function loadData(env: Env, s: AppSettings, lang: Lang): Promise<Data> {
   const empty: Data = { shelves: [], featured: [], products: 0 };
   if (!s.landing.show_products) return empty;
   try {
-    const cats = must(await db(env).from('categories').select('*').eq('is_active', true).order('sort').order('name_en'), 'categories') as CategoryRow[];
+    // Load categories, active product groups, and active packs in one pass (no duplicate queries).
+    const [catsRes, groupsRes, packsRes] = await Promise.all([
+      db(env).from('categories').select('id,parent_id,name_en,name_ar,emoji').eq('is_active', true).order('sort').order('name_en'),
+      db(env).from('product_groups').select('id,category_id,name_en,name_ar,emoji,is_active,is_featured,sort').eq('is_active', true).order('sort').order('name_en'),
+      db(env).from('products')
+        .select('id,category_id,group_id,name_en,name_ar,emoji,warranty_days,fulfillment,pricing_mode,markup_percent,markup_fixed,manual_price,base_cost,compare_at_price,sale_percent,min_margin_percent,cost_basis,paused_reason,routing,is_active,is_featured,sort')
+        .eq('is_active', true).order('sort').order('name_en'),
+    ]);
+    const cats = must(catsRes, 'categories') as CategoryRow[];
+    const groupRows = must(groupsRes, 'groups') as ProductGroupRow[];
+    const packRows = must(packsRes, 'products') as ProductRow[];
+
     const byId = new Map(cats.map((c) => [c.id, c]));
     // sub-categories roll up into their top-level folder
     const rootOf = (id: string | null): CategoryRow | null => {
@@ -92,7 +103,28 @@ async function loadData(env: Env, s: AppSettings, lang: Lang): Promise<Data> {
       return c;
     };
 
-    const [counts, views, groups] = await Promise.all([productCounts(env), listAllProducts(env, s, null), activeGroups(env)]);
+    const groups = new Map(groupRows.map((g) => [g.id, g]));
+    const counted = new Set<string>();
+    const counts = new Map<string, number>();
+    const visiblePacks: ProductRow[] = [];
+    for (const r of packRows) {
+      if (r.group_id) {
+        if (!groups.has(r.group_id)) continue; // hidden group
+        visiblePacks.push(r);
+        if (counted.has(r.group_id)) continue;
+        counted.add(r.group_id);
+        const k = groups.get(r.group_id)!.category_id ?? UNCATEGORIZED;
+        counts.set(k, (counts.get(k) ?? 0) + 1);
+      } else {
+        visiblePacks.push(r);
+        const k = r.category_id ?? UNCATEGORIZED;
+        counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
+    }
+
+    const views = visiblePacks.length
+      ? (await viewProducts(env, s, visiblePacks, null)).filter((v) => v.pricing.unitPrice != null && !v.pricing.soldOut)
+      : [];
     // a pack inside a product group belongs to the group's category
     const catOf = (v: (typeof views)[number]): string | null =>
       v.product.group_id && groups.has(v.product.group_id) ? groups.get(v.product.group_id)!.category_id : v.product.category_id;
@@ -1028,6 +1060,9 @@ function Page(props: { s: AppSettings; lang: Lang; data: Data; origin: string })
   );
 }
 
+const LANDING_CACHE_TTL_MS = 60_000;
+const htmlCache = new Map<string, { at: number; html: string }>();
+
 async function render(c: Context<HonoEnv>, forced?: Lang) {
   const s = await getSettings(c.env);
   if (!s.landing.enabled) {
@@ -1035,11 +1070,21 @@ async function render(c: Context<HonoEnv>, forced?: Lang) {
     return c.redirect(bot === '#' ? '/admin/' : bot, 302);
   }
   const lang = langOf(c, forced);
+  const origin = baseUrl(s, c.req.raw);
+  const cacheKey = `${lang}:${origin}`;
+  const hit = htmlCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < LANDING_CACHE_TTL_MS) {
+    return c.html(hit.html, 200, { 'Cache-Control': CACHE });
+  }
   const [data, reviews] = await Promise.all([loadData(c.env, s, lang), s.sales.show_reviews ? publicReviews(c.env, 6) : Promise.resolve([])]);
   data.reviews = reviews;
-  const origin = baseUrl(s, c.req.raw);
   const body = await (<Page s={s} lang={lang} data={data} origin={origin} />).toString();
-  return c.html(`<!doctype html>${body}`, 200, { 'Cache-Control': CACHE });
+  const html = `<!doctype html>${body}`;
+  htmlCache.set(cacheKey, { at: Date.now(), html });
+  if (htmlCache.size > 20) {
+    for (const [k, v] of htmlCache) if (Date.now() - v.at >= LANDING_CACHE_TTL_MS) htmlCache.delete(k);
+  }
+  return c.html(html, 200, { 'Cache-Control': CACHE });
 }
 
 /** Exported for local previews / tests (renders without touching the database). */

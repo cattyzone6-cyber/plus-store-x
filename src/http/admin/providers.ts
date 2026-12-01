@@ -181,7 +181,7 @@ providerRoutes.post('/providers/:id/test', async (c) => {
 providerRoutes.post('/providers/:id/sync', async (c) => {
   const id = c.req.param('id');
   try {
-    const stats = await syncProvider(appCtx(c), id);
+    const stats = await syncProvider(appCtx(c), id, { force: true });
     await log(c, 'provider.sync', 'provider', id);
     return c.json({ ok: true, stats });
   } catch (e) {
@@ -298,7 +298,7 @@ providerRoutes.post('/import', async (c) => {
     })).max(1000).optional(),
   }));
   const perItem = new Map((b.items ?? []).map((i) => [i.id, i]));
-  const pps = check(await db(c.env).from('provider_products').select('*').in('id', b.provider_product_ids)) as ProviderProductRow[];
+  const pps = check(await db(c.env).from('provider_products').select(PP_LIST_COLUMNS).in('id', b.provider_product_ids)) as ProviderProductRow[];
   if (!pps.length) fail(404, 'Provider products not found');
   // keep the order the admin selected
   const order = new Map(b.provider_product_ids.map((id, i) => [id, i]));
@@ -397,7 +397,7 @@ providerRoutes.post('/import/preview', async (c) => {
   const b = await body(c, z.object({ provider_id: z.string().uuid(), items: z.array(z.string().uuid()).min(1).max(1000) }));
   const [prov, pps, s] = await Promise.all([
     db(c.env).from('providers').select('*').eq('id', b.provider_id).maybeSingle(),
-    db(c.env).from('provider_products').select('*').eq('provider_id', b.provider_id).in('id', b.items),
+    db(c.env).from('provider_products').select(PP_LIST_COLUMNS).eq('provider_id', b.provider_id).in('id', b.items),
     getSettings(c.env),
   ]);
   const provider = check(prov) as ProviderRow | null;
@@ -449,7 +449,7 @@ providerRoutes.post('/import/apply', async (c) => {
   // ── packs to create ──
   const ppIds = [...new Set(b.groups.flatMap((g) => g.packs.map((p) => p.pp_id)))];
   const pps = ppIds.length
-    ? (check(await db(env).from('provider_products').select('*').eq('provider_id', provider.id).in('id', ppIds)) as ProviderProductRow[])
+    ? (check(await db(env).from('provider_products').select(PP_LIST_COLUMNS).eq('provider_id', provider.id).in('id', ppIds)) as ProviderProductRow[])
     : [];
   const ppMap = new Map(pps.filter((p) => !p.is_removed).map((p) => [p.id, p]));
   const linked = ppIds.length

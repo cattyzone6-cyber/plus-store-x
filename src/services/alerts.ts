@@ -7,7 +7,7 @@ import { t, raw } from '../lib/i18n';
 import { fmtUsd } from '../lib/money';
 import { enqueue } from '../lib/jobs';
 import { sendMessage, tg, TelegramError, type InlineKeyboard } from '../lib/telegram';
-import { activeGroups, viewProducts, type ProductView } from './catalog';
+import { viewProducts, type ProductView } from './catalog';
 import { markBlocked } from './users';
 
 // Customer announcements. Sync and stock uploads only mark products (restocked_at);
@@ -27,51 +27,72 @@ export async function markRestocked(env: Env, productIds: string[]): Promise<voi
   await db(env).from('products').update({ restocked_at: new Date().toISOString() }).in('id', productIds);
 }
 
+const ALERT_PRODUCT_COLUMNS =
+  'id,category_id,group_id,name_en,name_ar,emoji,custom_emoji_id,fulfillment,pricing_mode,markup_percent,markup_fixed,manual_price,base_cost,compare_at_price,sale_percent,min_margin_percent,cost_basis,paused_reason,routing,is_active,announced_at,restocked_at,last_restock_alert_at';
+
+type GroupFilter = (groupId: string | null) => boolean;
+
 /** Cron step. */
 export async function runAlerts(app: AppCtx): Promise<void> {
   const s = await getSettings(app.env);
-  // packs inside a hidden product are never announced
-  hiddenGroupFilter = await visibleGroupFilter(app.env);
-  const announcedNow = await announceNew(app, s);
-  await announceRestocks(app, s, announcedNow);
-  await sendNotifyMe(app, s);
+  // Lazy + id-only: idle stores with no pending alerts never query product_groups at all.
+  let cachedFilter: Promise<GroupFilter> | null = null;
+  const getFilter = (): Promise<GroupFilter> => {
+    if (!cachedFilter) {
+      cachedFilter = (async () => {
+        const rows = must(await db(app.env).from('product_groups').select('id').eq('is_active', true), 'alert groups') as { id: string }[];
+        const ids = new Set(rows.map((g) => g.id));
+        return (groupId: string | null) => !groupId || ids.has(groupId);
+      })();
+    }
+    return cachedFilter;
+  };
+  const announcedNow = await announceNew(app, s, getFilter);
+  await announceRestocks(app, s, announcedNow, getFilter);
+  await sendNotifyMe(app, s, getFilter);
 }
 
-let hiddenGroupFilter: (groupId: string | null) => boolean = () => true;
-
-async function visibleGroupFilter(env: Env): Promise<(groupId: string | null) => boolean> {
-  const groups = await activeGroups(env);
-  return (groupId) => !groupId || groups.has(groupId);
+function inStock(v: ProductView, isVisibleGroup: GroupFilter): boolean {
+  return v.product.is_active && isVisibleGroup(v.product.group_id) && !v.pricing.soldOut && v.pricing.unitPrice != null;
 }
 
-function inStock(v: ProductView): boolean {
-  return v.product.is_active && hiddenGroupFilter(v.product.group_id) && !v.pricing.soldOut && v.pricing.unitPrice != null;
-}
-
-async function announceNew(app: AppCtx, s: AppSettings): Promise<Set<string>> {
+async function announceNew(app: AppCtx, s: AppSettings, getFilter: () => Promise<GroupFilter>): Promise<Set<string>> {
   const { env } = app;
   const cutoff = new Date(Date.now() - s.alerts.new_delay_minutes * 60_000).toISOString();
+  const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
   const rows = must(
-    await db(env).from('products').select('*').is('announced_at', null).eq('is_active', true).lt('created_at', cutoff).order('created_at').limit(40),
+    await db(env).from('products').select(ALERT_PRODUCT_COLUMNS).is('announced_at', null).eq('is_active', true)
+      .gte('created_at', weekAgo).lt('created_at', cutoff).order('created_at').limit(40),
     'alerts new',
   ) as ProductRow[];
   if (!rows.length) return new Set();
 
-  const ready = (await viewProducts(env, s, rows, null)).filter(inStock);
-  // feature off → mark everything seen, so turning it on later does not flood customers
-  const mark = s.alerts.new_products ? ready.slice(0, MAX_PER_DIGEST).map((v) => v.product.id) : rows.map((r) => r.id);
-  if (mark.length) await db(env).from('products').update({ announced_at: new Date().toISOString() }).in('id', mark);
-  if (!s.alerts.new_products || !ready.length) return new Set(mark);
+  // feature off → mark everything seen without pricing/loading sources
+  if (!s.alerts.new_products) {
+    const ids = rows.map((r) => r.id);
+    await db(env).from('products').update({ announced_at: new Date().toISOString() }).in('id', ids);
+    return new Set(ids);
+  }
 
-  await publish(app, s, 'new', ready.slice(0, MAX_PER_DIGEST));
+  const [views, isVisibleGroup] = await Promise.all([viewProducts(env, s, rows, null), getFilter()]);
+  const ready = views.filter((v) => inStock(v, isVisibleGroup));
+  const announced = ready.slice(0, MAX_PER_DIGEST);
+  // Stamp announced_at on announced items AND on sold-out/paused/hidden items so they don't loop every 15 min.
+  // (If they later get stock, markRestocked + announceRestocks handles them.)
+  const notReadyIds = views.filter((v) => !inStock(v, isVisibleGroup)).map((v) => v.product.id);
+  const mark = [...announced.map((v) => v.product.id), ...notReadyIds];
+  if (mark.length) await db(env).from('products').update({ announced_at: new Date().toISOString() }).in('id', mark);
+  if (!announced.length) return new Set(mark);
+
+  await publish(app, s, 'new', announced);
   return new Set(mark);
 }
 
-async function announceRestocks(app: AppCtx, s: AppSettings, skip: Set<string>): Promise<void> {
+async function announceRestocks(app: AppCtx, s: AppSettings, skip: Set<string>, getFilter: () => Promise<GroupFilter>): Promise<void> {
   const { env } = app;
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
   const rows = must(
-    await db(env).from('products').select('*').not('restocked_at', 'is', null).gt('restocked_at', weekAgo).eq('is_active', true).limit(50),
+    await db(env).from('products').select(ALERT_PRODUCT_COLUMNS).not('restocked_at', 'is', null).gt('restocked_at', weekAgo).eq('is_active', true).limit(50),
     'alerts restock',
   ) as ProductRow[];
   const cooldownMs = s.alerts.restock_cooldown_hours * 3600_000;
@@ -82,7 +103,8 @@ async function announceRestocks(app: AppCtx, s: AppSettings, skip: Set<string>):
   });
   if (!due.length) return;
 
-  const ready = (await viewProducts(env, s, due, null)).filter(inStock).slice(0, MAX_PER_DIGEST);
+  const [views, isVisibleGroup] = await Promise.all([viewProducts(env, s, due, null), getFilter()]);
+  const ready = views.filter((v) => inStock(v, isVisibleGroup)).slice(0, MAX_PER_DIGEST);
   // close the restock mark either way (sold out again → nothing to announce)
   await db(env).from('products').update({ last_restock_alert_at: new Date().toISOString() }).in('id', due.map((p) => p.id));
   if (s.alerts.restock && ready.length) await publish(app, s, 'restock', ready);
@@ -139,13 +161,13 @@ async function publish(app: AppCtx, s: AppSettings, kind: 'new' | 'restock', vie
 }
 
 /** Personal "it's back" messages for customers who tapped "Notify me". */
-async function sendNotifyMe(app: AppCtx, s: AppSettings): Promise<void> {
+async function sendNotifyMe(app: AppCtx, s: AppSettings, getFilter: () => Promise<GroupFilter>): Promise<void> {
   if (!s.alerts.notify_me) return;
   const { env } = app;
   // every product that has at least one pending request (one row per product, not per request),
   // so requests for products that stay sold out can never starve the ones that are back
   const withAlerts = must(
-    await db(env).from('products').select('*, stock_alerts!inner(user_id)').limit(1, { referencedTable: 'stock_alerts' }).limit(500),
+    await db(env).from('products').select(`${ALERT_PRODUCT_COLUMNS}, stock_alerts!inner(user_id)`).limit(1, { referencedTable: 'stock_alerts' }).limit(500),
     'alert products',
   ) as (ProductRow & { stock_alerts?: unknown })[];
   if (!withAlerts.length) return;
@@ -155,7 +177,10 @@ async function sendNotifyMe(app: AppCtx, s: AppSettings): Promise<void> {
   const inactive = products.filter((p) => !p.is_active).map((p) => p.id);
   if (inactive.length) await db(env).from('stock_alerts').delete().in('product_id', inactive);
 
-  const ready = (await viewProducts(env, s, products.filter((p) => p.is_active), null)).filter(inStock);
+  const active = products.filter((p) => p.is_active);
+  if (!active.length) return;
+  const [views, isVisibleGroup] = await Promise.all([viewProducts(env, s, active, null), getFilter()]);
+  const ready = views.filter((v) => inStock(v, isVisibleGroup));
   if (!ready.length) return;
   const em = await getEmojiResolver(env, s);
 
