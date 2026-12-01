@@ -109,12 +109,16 @@ async function markSyncError(app: AppCtx, prov: ProviderRow, e: unknown): Promis
   await db(app.env).from('providers').update(patch).eq('id', prov.id);
 }
 
+const SYNC_PRODUCT_COLUMNS =
+  'id,name_en,description_en,image_url,warranty_days,emoji,auto_sync_info,locked_fields,cost_basis,paused_reason,pending_cost,pricing_mode,manual_price,min_margin_percent';
+const SYNC_SOURCE_COLUMNS = 'id,product_id,kind,provider_product_id,priority,is_enabled';
+
 /**
  * Mirror a provider catalog into provider_products, then refresh the info of linked
  * store products (auto_sync_info, respecting locked_fields). Prices/stock are never
  * copied to products — they are computed live from the sources.
  */
-export async function syncProvider(app: AppCtx, providerId: string): Promise<SyncStats> {
+export async function syncProvider(app: AppCtx, providerId: string, opts: { force?: boolean } = {}): Promise<SyncStats> {
   const { env } = app;
   const prov = must(await db(env).from('providers').select('*').eq('id', providerId).single(), 'provider') as ProviderRow;
   const stats: SyncStats = { total: 0, added: 0, updated: 0, removed: 0, restored: 0, priceChanged: 0 };
@@ -161,7 +165,7 @@ export async function syncProvider(app: AppCtx, providerId: string): Promise<Syn
         requirements: p.requirements ?? {},
         price_tiers: p.price_tiers,
         promotions: p.promotions,
-        raw: p.raw,
+        raw: null,
         content_hash: hash,
         is_available: isAvailable,
         is_removed: false,
@@ -200,49 +204,60 @@ export async function syncProvider(app: AppCtx, providerId: string): Promise<Syn
       must(await db(env).from('provider_products').update({ is_removed: true, is_available: false, removed_at: now }).in('id', c), 'pp removed');
     }
 
-    // ── linked store products ──
-    const linkedRaw = must(
-      await db(env).from('product_sources').select('*, provider_products!inner(provider_id)')
-        .eq('kind', 'provider').eq('provider_products.provider_id', prov.id),
-      'linked',
-    ) as (ProductSourceRow & { provider_products?: unknown })[];
-    const linkedSources = linkedRaw.map(({ provider_products: _pp, ...s }) => s as ProductSourceRow);
-    const linkedPp = new Set(linkedSources.map((s) => s.provider_product_id!));
-    const productIds = [...new Set(linkedSources.map((s) => s.product_id))];
+    // Skip querying linked products/sources when nothing in the provider feed changed (except on manual sync).
+    if (opts.force || upserts.length > 0 || gone.length > 0) {
+      // ── linked store products ──
+      const linkedRaw = must(
+        await db(env).from('product_sources').select(`${SYNC_SOURCE_COLUMNS}, provider_products!inner(provider_id)`)
+          .eq('kind', 'provider').eq('provider_products.provider_id', prov.id),
+        'linked',
+      ) as (ProductSourceRow & { provider_products?: unknown })[];
+      const linkedSources = linkedRaw.map(({ provider_products: _pp, ...s }) => s as ProductSourceRow);
+      const linkedPp = new Set(linkedSources.map((s) => s.provider_product_id!));
+      const productIds = [...new Set(linkedSources.map((s) => s.product_id))];
 
-    const products: ProductRow[] = [];
-    const allSources: ProductSourceRow[] = [];
-    for (const c of chunks(productIds)) {
-      products.push(...(must(await db(env).from('products').select('*').in('id', c), 'linked products') as ProductRow[]));
-      allSources.push(...(must(await db(env).from('product_sources').select('*').in('product_id', c), 'linked all sources') as ProductSourceRow[]));
+      if (productIds.length > 0) {
+        const products: ProductRow[] = [];
+        const allSources: ProductSourceRow[] = [];
+        for (const c of chunks(productIds)) {
+          products.push(...(must(await db(env).from('products').select(SYNC_PRODUCT_COLUMNS).in('id', c), 'linked products') as ProductRow[]));
+          allSources.push(...(must(await db(env).from('product_sources').select(SYNC_SOURCE_COLUMNS).in('product_id', c), 'linked all sources') as ProductSourceRow[]));
+        }
+
+        stats.productsUpdated = (opts.force || stats.updated > 0 || stats.restored > 0)
+          ? await refreshProductInfo(app, prov, products, allSources, feed, byExt)
+          : 0;
+
+        // price guards: cost basis, cost-jump review, manual price below the minimum margin
+        const costByPp = new Map<string, number>();
+        for (const f of feed) {
+          const ex = byExt.get(f.external_id);
+          if (ex && f.cost != null) costByPp.set(ex.id, Number(f.cost));
+        }
+        const guards = await applyPriceGuards(env, await getSettings(env), prov, products, allSources, costByPp);
+
+        // ── notifications: linked products only, at most one digest per provider per 6h ──
+        const lines = catalogNoticeLines({
+          added: stats.added,
+          linkedRemoved: gone.filter((r) => linkedPp.has(r.id)),
+          linkedCostChanges: costChanges.filter((c) => linkedPp.has(c.ppId)),
+          jumps: guards.jumps,
+          belowMargin: guards.belowMargin,
+          resumed: guards.resumed,
+        });
+        if (lines.length && await catalogNoticeAllowed(env, prov.id, Date.now())) {
+          await notifyAdmins(env, 'catalog_changes', `📦 <b>${escapeHtml(prov.name)}</b> catalog sync\n\n${lines.join('\n\n')}`);
+        }
+
+        // announced to customers / the channel by services/alerts.ts on the next cron tick
+        const restockedProducts = [...new Set(linkedSources.filter((s) => backInStock.includes(s.provider_product_id!)).map((s) => s.product_id))];
+        await markRestocked(env, restockedProducts);
+      } else {
+        stats.productsUpdated = 0;
+      }
+    } else {
+      stats.productsUpdated = 0;
     }
-
-    stats.productsUpdated = await refreshProductInfo(app, prov, products, allSources, feed, byExt);
-
-    // price guards: cost basis, cost-jump review, manual price below the minimum margin
-    const costByPp = new Map<string, number>();
-    for (const f of feed) {
-      const ex = byExt.get(f.external_id);
-      if (ex && f.cost != null) costByPp.set(ex.id, Number(f.cost));
-    }
-    const guards = await applyPriceGuards(env, await getSettings(env), prov, products, allSources, costByPp);
-
-    // ── notifications: linked products only, at most one digest per provider per 6h ──
-    const lines = catalogNoticeLines({
-      added: stats.added,
-      linkedRemoved: gone.filter((r) => linkedPp.has(r.id)),
-      linkedCostChanges: costChanges.filter((c) => linkedPp.has(c.ppId)),
-      jumps: guards.jumps,
-      belowMargin: guards.belowMargin,
-      resumed: guards.resumed,
-    });
-    if (lines.length && await catalogNoticeAllowed(env, prov.id, Date.now())) {
-      await notifyAdmins(env, 'catalog_changes', `📦 <b>${escapeHtml(prov.name)}</b> catalog sync\n\n${lines.join('\n\n')}`);
-    }
-
-    // announced to customers / the channel by services/alerts.ts on the next cron tick
-    const restockedProducts = [...new Set(linkedSources.filter((s) => backInStock.includes(s.provider_product_id!)).map((s) => s.product_id))];
-    await markRestocked(env, restockedProducts);
 
     await db(env).from('providers').update({
       last_sync_at: now,
@@ -314,7 +329,10 @@ async function refreshProductInfo(
 export async function syncDueProviders(app: AppCtx): Promise<void> {
   const s = await getSettings(app.env);
   if (!s.system.sync_enabled) return;
-  const rows = must(await db(app.env).from('providers').select('*').eq('enabled', true), 'providers') as ProviderRow[];
+  const rows = must(
+    await db(app.env).from('providers').select('id,name,sync_interval_minutes,last_sync_at,rate_limited_until').eq('enabled', true),
+    'providers',
+  ) as Pick<ProviderRow, 'id' | 'name' | 'sync_interval_minutes' | 'last_sync_at' | 'rate_limited_until'>[];
   const now = Date.now();
   const due = rows
     .filter((p) => !p.rate_limited_until || new Date(p.rate_limited_until).getTime() <= now)
@@ -334,12 +352,18 @@ const BALANCE_EVERY_MS = 30 * 60_000;
 
 /** Cron: refresh provider wallet balances (every 30 min per provider) and alert once when low. */
 export async function checkProviderBalances(app: AppCtx, force = false): Promise<void> {
-  const rows = must(await db(app.env).from('providers').select('*').eq('enabled', true), 'providers') as ProviderRow[];
+  const meta = must(
+    await db(app.env).from('providers').select('id,balance_checked_at,rate_limited_until').eq('enabled', true),
+    'providers',
+  ) as Pick<ProviderRow, 'id' | 'balance_checked_at' | 'rate_limited_until'>[];
   const now = Date.now();
-  const due = rows
+  const dueIds = meta
     .filter((p) => force || !p.balance_checked_at || now - new Date(p.balance_checked_at).getTime() >= BALANCE_EVERY_MS)
     .filter((p) => !p.rate_limited_until || new Date(p.rate_limited_until).getTime() <= now)
-    .slice(0, 3);
+    .slice(0, 3)
+    .map((p) => p.id);
+  if (!dueIds.length) return;
+  const due = must(await db(app.env).from('providers').select('*').in('id', dueIds), 'due providers') as ProviderRow[];
   for (const p of due) {
     try {
       const b = await getAdapter(p.kind).getBalance(await providerContext(app.env, p));

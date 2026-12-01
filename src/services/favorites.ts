@@ -58,7 +58,12 @@ export async function runFavoriteAlerts(app: AppCtx): Promise<void> {
   if (!favs.length) return;
 
   const productIds = [...new Set(favs.map((f) => f.product_id))];
-  const products = must(await db(env).from('products').select('*').in('id', productIds).eq('is_active', true), 'favorite packs') as ProductRow[];
+  const products = must(
+    await db(env).from('products')
+      .select('id,category_id,group_id,name_en,name_ar,fulfillment,pricing_mode,markup_percent,markup_fixed,manual_price,base_cost,compare_at_price,sale_percent,min_margin_percent,cost_basis,paused_reason,routing,is_active')
+      .in('id', productIds).eq('is_active', true),
+    'favorite packs',
+  ) as ProductRow[];
   const prices = new Map((await viewProducts(env, s, products, null)).map((v) => [v.product.id, v]));
 
   const drops = favs.filter((f) => {

@@ -20,8 +20,17 @@ export async function getCategory(env: Env, id: string): Promise<CategoryRow | n
   return must(await db(env).from('categories').select('*').eq('id', id).maybeSingle(), 'category') as CategoryRow | null;
 }
 
+const PP_OPTION_COLUMNS =
+  'id,provider_id,external_id,name,delivery_kind,cost,stock,is_available,is_removed,requirements,warranty_days';
+const PROVIDER_OPTION_COLUMNS =
+  'id,name,enabled,rate_limited_until,import_markup_percent,import_markup_fixed,import_min_margin_percent';
+
 /** Load sources + provider products + providers + stock counts for a batch of products. */
-export async function loadOptions(env: Env, products: ProductRow[]): Promise<Map<string, SourceOption[]>> {
+export async function loadOptions(
+  env: Env,
+  products: ProductRow[],
+  opts: { fullProviders?: boolean } = {},
+): Promise<Map<string, SourceOption[]>> {
   const out = new Map<string, SourceOption[]>();
   if (!products.length) return out;
   const ids = products.map((p) => p.id);
@@ -32,9 +41,11 @@ export async function loadOptions(env: Env, products: ProductRow[]): Promise<Map
 
   const [pps, providers, counts] = await Promise.all([
     ppIds.length
-      ? (must(await db(env).from('provider_products').select('*').in('id', ppIds), 'provider_products') as ProviderProductRow[])
+      ? (must(await db(env).from('provider_products').select(PP_OPTION_COLUMNS).in('id', ppIds), 'provider_products') as ProviderProductRow[])
       : [],
-    must(await db(env).from('providers').select('*'), 'providers') as ProviderRow[],
+    ppIds.length
+      ? (must(await db(env).from('providers').select(opts.fullProviders ? '*' : PROVIDER_OPTION_COLUMNS), 'providers') as ProviderRow[])
+      : [],
     stockProductIds.length
       ? (must(await db(env).rpc('stock_counts', { p_product_ids: stockProductIds }), 'stock_counts') as { product_id: string; available: number }[])
       : [],
