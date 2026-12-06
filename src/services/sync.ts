@@ -1,10 +1,9 @@
 import type { AppCtx, Env } from '../env';
-import type { ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow } from '../types';
+import type { ProductRow, ProductSourceRow, ProviderRow } from '../types';
 import type { NormalizedProduct } from '../providers/types';
 import { ProviderError } from '../providers/types';
 import { getAdapter, providerContext } from '../providers/registry';
-import { db, must } from '../lib/db';
-import { sha256Hex } from '../lib/crypto';
+import { db, must, rpc } from '../lib/db';
 import { getSettings } from '../lib/settings';
 import { fmtUsd } from '../lib/money';
 import { escapeHtml } from '../lib/i18n';
@@ -67,33 +66,30 @@ async function catalogNoticeAllowed(env: Env, providerId: string, nowMs: number)
 }
 
 const CHUNK = 200;
-const MAX_PRODUCT_UPDATES = 400; // per sync; written in bulk upserts
 const COST_ALERT_RATIO = 0.1;
 
-type ExistingRow = Pick<ProviderProductRow, 'id' | 'external_id' | 'name' | 'cost' | 'stock' | 'is_available' | 'is_removed' | 'content_hash' | 'last_changed_at'>;
+type FeedProduct = Omit<NormalizedProduct, 'raw'>;
+
+interface LinkedCatalogChange {
+  id: string;
+  external_id: string;
+  name: string;
+  cost: number | null;
+  previous_cost: number | null;
+  refresh_info: boolean;
+  restocked: boolean;
+  removed: boolean;
+  product_ids: string[];
+}
+
+interface CatalogDelta {
+  stats: SyncStats;
+  linked: LinkedCatalogChange[];
+}
 
 function chunks<T>(arr: T[], n = CHUNK): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
-  return out;
-}
-
-async function contentHash(p: NormalizedProduct): Promise<string> {
-  return sha256Hex([p.name, p.description ?? '', p.image_url ?? '', p.warranty_days ?? '', p.delivery_kind, JSON.stringify(p.requirements ?? {})].join('|'));
-}
-
-async function loadExisting(app: AppCtx, providerId: string): Promise<ExistingRow[]> {
-  const out: ExistingRow[] = [];
-  for (let from = 0; ; from += 1000) {
-    const page = must(
-      await db(app.env).from('provider_products')
-        .select('id,external_id,name,cost,stock,is_available,is_removed,content_hash,last_changed_at')
-        .eq('provider_id', providerId).order('id').range(from, from + 999),
-      'pp existing',
-    ) as ExistingRow[];
-    out.push(...page);
-    if (page.length < 1000) break;
-  }
   return out;
 }
 
@@ -121,7 +117,7 @@ const SYNC_SOURCE_COLUMNS = 'id,product_id,kind,provider_product_id,priority,is_
 export async function syncProvider(app: AppCtx, providerId: string, opts: { force?: boolean } = {}): Promise<SyncStats> {
   const { env } = app;
   const prov = must(await db(env).from('providers').select('*').eq('id', providerId).single(), 'provider') as ProviderRow;
-  const stats: SyncStats = { total: 0, added: 0, updated: 0, removed: 0, restored: 0, priceChanged: 0 };
+  let stats: SyncStats = { total: 0, added: 0, updated: 0, removed: 0, restored: 0, priceChanged: 0 };
 
   let feed: NormalizedProduct[];
   try {
@@ -133,139 +129,80 @@ export async function syncProvider(app: AppCtx, providerId: string, opts: { forc
 
   try {
     const now = new Date().toISOString();
-    const existing = await loadExisting(app, prov.id);
-    const byExt = new Map(existing.map((r) => [r.external_id, r]));
-    const seen = new Set<string>();
-
-    const inserts: Record<string, unknown>[] = [];
-    const upserts: Record<string, unknown>[] = [];
-    const costChanges: { ppId: string; name: string; from: number; to: number }[] = [];
-    const backInStock: string[] = []; // pp ids that became available again
-
-    for (const p of feed) {
-      if (seen.has(p.external_id)) continue;
-      seen.add(p.external_id);
-      const hash = await contentHash(p);
-      const isAvailable = p.stock == null || p.stock > 0;
-      const base = {
-        provider_id: prov.id,
-        external_id: p.external_id,
-        name: p.name,
-        description: p.description,
-        image_url: p.image_url,
-        emoji: p.emoji,
-        delivery_kind: p.delivery_kind,
-        raw_type: p.raw_type,
-        cost: p.cost,
-        cost_original: p.cost_original,
-        cost_currency: p.cost_currency,
-        stock: p.stock,
-        sold: p.sold,
-        warranty_days: p.warranty_days,
-        requirements: p.requirements ?? {},
-        price_tiers: p.price_tiers,
-        promotions: p.promotions,
-        raw: null,
-        content_hash: hash,
-        is_available: isAvailable,
-        is_removed: false,
-        last_seen_at: now,
-        removed_at: null,
-      };
-      const ex = byExt.get(p.external_id);
-      if (!ex) {
-        inserts.push({ ...base, is_new: true, first_seen_at: now, last_changed_at: now });
-        stats.added++;
-        continue;
-      }
-      const changed = ex.content_hash !== hash;
-      if (changed) stats.updated++;
-      if (ex.is_removed) stats.restored++;
-      const oldCost = ex.cost == null ? null : Number(ex.cost);
-      const costMoved = (oldCost == null) !== (p.cost == null)
-        || (oldCost != null && p.cost != null && Math.abs(oldCost - p.cost) > 0.00005);
-      if (costMoved && oldCost != null && p.cost != null) {
-        stats.priceChanged++;
-        if (oldCost > 0 && Math.abs(p.cost - oldCost) / oldCost >= COST_ALERT_RATIO) costChanges.push({ ppId: ex.id, name: p.name, from: oldCost, to: p.cost });
-      }
-      if (isAvailable && (!ex.is_available || ex.is_removed)) backInStock.push(ex.id);
-      const stockMoved = (ex.stock ?? null) !== (p.stock ?? null);
-      if (!changed && !ex.is_removed && ex.is_available === isAvailable && !stockMoved && !costMoved) continue;
-      upserts.push({ ...base, last_changed_at: changed ? now : ex.last_changed_at });
-    }
-    stats.total = seen.size;
-
-    for (const c of chunks(inserts)) must(await db(env).from('provider_products').insert(c), 'pp insert');
-    for (const c of chunks(upserts)) must(await db(env).from('provider_products').upsert(c, { onConflict: 'provider_id,external_id' }), 'pp upsert');
-
-    const gone = existing.filter((r) => !seen.has(r.external_id) && !r.is_removed);
-    stats.removed = gone.length;
-    for (const c of chunks(gone.map((r) => r.id))) {
-      must(await db(env).from('provider_products').update({ is_removed: true, is_available: false, removed_at: now }).in('id', c), 'pp removed');
+    const byExternalId = new Map<string, FeedProduct>();
+    for (const product of feed) {
+      if (byExternalId.has(product.external_id)) continue;
+      const { raw: _raw, ...normalized } = product;
+      byExternalId.set(product.external_id, normalized);
     }
 
-    // Skip querying linked products/sources when nothing in the provider feed changed (except on manual sync).
-    if (opts.force || upserts.length > 0 || gone.length > 0) {
-      // ── linked store products ──
-      const linkedRaw = must(
-        await db(env).from('product_sources').select(`${SYNC_SOURCE_COLUMNS}, provider_products!inner(provider_id)`)
-          .eq('kind', 'provider').eq('provider_products.provider_id', prov.id),
-        'linked',
-      ) as (ProductSourceRow & { provider_products?: unknown })[];
-      const linkedSources = linkedRaw.map(({ provider_products: _pp, ...s }) => s as ProductSourceRow);
-      const linkedPp = new Set(linkedSources.map((s) => s.provider_product_id!));
-      const productIds = [...new Set(linkedSources.map((s) => s.product_id))];
+    const delta = await rpc<CatalogDelta>(env, 'sync_provider_catalog', {
+      p_provider_id: prov.id,
+      p_feed: [...byExternalId.values()],
+      // Reconcile all links after a failed sync, including failures after the catalog RPC committed.
+      p_force: opts.force === true || prov.last_sync_status === 'error',
+    });
+    stats = delta.stats;
+    stats.productsUpdated = 0;
 
-      if (productIds.length > 0) {
-        const products: ProductRow[] = [];
-        const allSources: ProductSourceRow[] = [];
-        for (const c of chunks(productIds)) {
-          products.push(...(must(await db(env).from('products').select(SYNC_PRODUCT_COLUMNS).in('id', c), 'linked products') as ProductRow[]));
-          allSources.push(...(must(await db(env).from('product_sources').select(SYNC_SOURCE_COLUMNS).in('product_id', c), 'linked all sources') as ProductSourceRow[]));
+    if (delta.linked.length) {
+      const productIds = new Set<string>();
+      const restocked = new Set<string>();
+      const feedByPpId = new Map<string, FeedProduct>();
+      const costByPp = new Map<string, number>();
+      const linkedRemoved: { name: string }[] = [];
+      const linkedCostChanges: CatalogNoticeInput['linkedCostChanges'] = [];
+      for (const change of delta.linked) {
+        if (change.removed) {
+          linkedRemoved.push(change);
+          continue;
         }
-
-        stats.productsUpdated = (opts.force || stats.updated > 0 || stats.restored > 0)
-          ? await refreshProductInfo(app, prov, products, allSources, feed, byExt)
-          : 0;
-
-        // price guards: cost basis, cost-jump review, manual price below the minimum margin
-        const costByPp = new Map<string, number>();
-        for (const f of feed) {
-          const ex = byExt.get(f.external_id);
-          if (ex && f.cost != null) costByPp.set(ex.id, Number(f.cost));
+        for (const id of change.product_ids) {
+          productIds.add(id);
+          if (change.restocked) restocked.add(id);
         }
-        const guards = await applyPriceGuards(env, await getSettings(env), prov, products, allSources, costByPp);
-
-        // ── notifications: linked products only, at most one digest per provider per 6h ──
-        const lines = catalogNoticeLines({
-          added: stats.added,
-          linkedRemoved: gone.filter((r) => linkedPp.has(r.id)),
-          linkedCostChanges: costChanges.filter((c) => linkedPp.has(c.ppId)),
-          jumps: guards.jumps,
-          belowMargin: guards.belowMargin,
-          resumed: guards.resumed,
-        });
-        if (lines.length && await catalogNoticeAllowed(env, prov.id, Date.now())) {
-          await notifyAdmins(env, 'catalog_changes', `📦 <b>${escapeHtml(prov.name)}</b> catalog sync\n\n${lines.join('\n\n')}`);
+        if (change.refresh_info) feedByPpId.set(change.id, byExternalId.get(change.external_id)!);
+        const { cost, previous_cost: previousCost } = change;
+        if (cost != null) {
+          costByPp.set(change.id, cost);
+          if (previousCost != null && previousCost > 0 && Math.abs(cost - previousCost) / previousCost >= COST_ALERT_RATIO) {
+            linkedCostChanges.push({ name: change.name, from: previousCost, to: cost });
+          }
         }
-
-        // announced to customers / the channel by services/alerts.ts on the next cron tick
-        const restockedProducts = [...new Set(linkedSources.filter((s) => backInStock.includes(s.provider_product_id!)).map((s) => s.product_id))];
-        await markRestocked(env, restockedProducts);
-      } else {
-        stats.productsUpdated = 0;
       }
-    } else {
-      stats.productsUpdated = 0;
+
+      const products: ProductRow[] = [];
+      const sources: ProductSourceRow[] = [];
+      for (const c of chunks([...productIds])) {
+        products.push(...(must(await db(env).from('products').select(SYNC_PRODUCT_COLUMNS).in('id', c), 'linked products') as ProductRow[]));
+        for (let from = 0; ; from += 1000) {
+          const page = must(await db(env).from('product_sources').select(SYNC_SOURCE_COLUMNS)
+            .in('product_id', c).order('id').range(from, from + 999), 'linked sources') as ProductSourceRow[];
+          sources.push(...page);
+          if (page.length < 1000) break;
+        }
+      }
+
+      // Price guards include the current product name in their bulk upsert. Run them before info refresh.
+      const guards = costByPp.size
+        ? await applyPriceGuards(env, await getSettings(env), prov, products, sources, costByPp)
+        : { jumps: [], belowMargin: [], resumed: [] };
+      if (feedByPpId.size) stats.productsUpdated = await refreshProductInfo(app, prov, products, sources, feedByPpId);
+      for (const c of chunks([...restocked])) await markRestocked(env, c);
+
+      const lines = catalogNoticeLines({ added: stats.added, linkedRemoved, linkedCostChanges, ...guards });
+      if (lines.length && await catalogNoticeAllowed(env, prov.id, Date.now())) {
+        await notifyAdmins(env, 'catalog_changes', `📦 <b>${escapeHtml(prov.name)}</b> catalog sync\n\n${lines.join('\n\n')}`);
+      }
     }
 
-    await db(env).from('providers').update({
+    must(await db(env).from('providers').update({
       last_sync_at: now,
       last_sync_status: 'ok',
       last_sync_error: null,
       last_sync_stats: stats,
       rate_limited_until: null,
-    }).eq('id', prov.id);
+    }).eq('id', prov.id), 'provider sync status');
     return stats;
   } catch (e) {
     await markSyncError(app, prov, e);
@@ -279,18 +216,12 @@ async function refreshProductInfo(
   prov: ProviderRow,
   products: ProductRow[],
   sources: ProductSourceRow[],
-  feed: NormalizedProduct[],
-  byExt: Map<string, ExistingRow>,
+  feedByPpId: Map<string, FeedProduct>,
 ): Promise<number> {
-  const feedByPpId = new Map<string, NormalizedProduct>();
-  for (const p of feed) {
-    const ex = byExt.get(p.external_id);
-    if (ex) feedByPpId.set(ex.id, p);
-  }
   // changed products are written in bulk (one upsert per 200) to stay within the Free plan budget
   const rows: Record<string, unknown>[] = [];
   for (const product of products) {
-    if (!product.auto_sync_info || rows.length >= MAX_PRODUCT_UPDATES) continue;
+    if (!product.auto_sync_info) continue;
     const primary = sources
       .filter((s) => s.product_id === product.id && s.kind === 'provider' && s.is_enabled)
       .sort((a, b) => a.priority - b.priority)[0];

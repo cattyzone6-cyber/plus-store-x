@@ -10,6 +10,7 @@ const mem = vi.hoisted(() => ({
   queries: [] as RecordedQuery[],
   providerFeed: [] as Row[],
   broadcasts: [] as Row[],
+  catalog: { stats: { total: 0, added: 0, updated: 0, removed: 0, restored: 0, priceChanged: 0 }, linked: [] as Row[] },
 }));
 
 vi.mock('../src/lib/db', async (orig) => {
@@ -54,6 +55,13 @@ vi.mock('../src/lib/db', async (orig) => {
       }
       if (this.op === 'update' && this.payload && typeof this.payload === 'object') {
         for (const r of rows) Object.assign(r, structuredClone(this.payload));
+      } else if (this.op === 'upsert') {
+        const table = mem.tables[this.table] ??= [];
+        for (const patch of structuredClone(Array.isArray(this.payload) ? this.payload : [this.payload]) as Row[]) {
+          const row = table.find((r) => r.id === patch.id);
+          if (row) Object.assign(row, patch);
+          else table.push(patch);
+        }
       } else if (this.op === 'insert') {
         const list = Array.isArray(this.payload) ? this.payload : [this.payload];
         for (const item of list) {
@@ -69,7 +77,8 @@ vi.mock('../src/lib/db', async (orig) => {
   }
   return {
     ...actual,
-    db: () => ({ from: (t: string) => new Query(t), rpc: async () => ({ data: [], error: null }) }),
+    db: () => ({ from: (t: string) => new Query(t) }),
+    rpc: async () => mem.catalog,
   };
 });
 
@@ -90,7 +99,6 @@ vi.mock('../src/providers/registry', () => ({
 const { loadOptions } = await import('../src/services/catalog');
 const { syncProvider } = await import('../src/services/sync');
 const { runAlerts } = await import('../src/services/alerts');
-const { sha256Hex } = await import('../src/lib/crypto');
 
 const env = { ENCRYPTION_KEY: '0'.repeat(64) } as Env;
 const app: AppCtx = { env, waitUntil: () => undefined };
@@ -115,6 +123,7 @@ describe('Supabase egress protections', () => {
   beforeEach(() => {
     mem.queries = [];
     mem.providerFeed = [];
+    mem.catalog = { stats: { total: 0, added: 0, updated: 0, removed: 0, restored: 0, priceChanged: 0 }, linked: [] };
     mem.tables = {
       providers: [{ id: 'prov-1', name: 'P1', kind: 'ventebot', enabled: true, last_sync_status: 'ok' }],
       provider_products: [],
@@ -151,33 +160,36 @@ describe('Supabase egress protections', () => {
     expect(mem.queries.find((q) => q.table === 'providers')?.cols).toBe('*');
   });
 
-  it('syncProvider writes raw: null and skips linked product queries when feed is unchanged', async () => {
-    const item = {
-      external_id: 'e1', name: 'ChatGPT Plus', description: 'desc', image_url: null, emoji: null,
-      delivery_kind: 'instant', raw_type: 'stock', cost: 10, cost_original: 10, cost_currency: 'USD',
-      stock: 5, sold: null, warranty_days: 30, requirements: {}, price_tiers: null, promotions: null,
-      raw: { giant: 'payload' },
-    };
-    const hash = await sha256Hex(['ChatGPT Plus', 'desc', '', 30, 'instant', '{}'].join('|'));
-    mem.providerFeed = [item];
+  it('does not fetch store products or the stored provider catalog for upstream-only changes', async () => {
+    mem.catalog.stats.updated = 1;
+    expect(await syncProvider(app, 'prov-1')).toMatchObject({ updated: 1, productsUpdated: 0 });
+    expect(mem.queries.filter((q) => ['provider_products', 'product_sources', 'products'].includes(q.table))).toEqual([]);
+  });
 
-    // 1. New item insert must write raw: null
-    await syncProvider(app, 'prov-1');
-    const insertQ = mem.queries.find((q) => q.table === 'provider_products' && q.op === 'insert');
-    expect((insertQ?.payload as Row[])[0].raw).toBeNull();
-    // No updates/removals → linked product_sources and products were NOT queried
-    expect(mem.queries.some((q) => q.table === 'product_sources')).toBe(false);
-    expect(mem.queries.some((q) => q.table === 'products')).toBe(false);
-
-    // 2. Next cron sync with identical feed → skips product_sources & products completely
-    mem.queries = [];
-    mem.tables.provider_products = [{
-      id: 'pp-1', provider_id: 'prov-1', external_id: 'e1', name: 'ChatGPT Plus',
-      cost: 10, stock: 5, is_available: true, is_removed: false, content_hash: hash, last_changed_at: '2026-11-01T00:00:00Z',
+  it('refreshes only affected store packs while keeping a higher-priority source authoritative', async () => {
+    mem.providerFeed = [{ external_id: 'changed', name: 'Updated supplier name', stock: 5, cost: 10 }];
+    mem.catalog.linked = [{
+      id: 'pp-changed', external_id: 'changed', name: 'Updated supplier name', cost: 10, previous_cost: 10,
+      refresh_info: true, restocked: true, removed: false, product_ids: ['affected', 'fallback'],
     }];
-    await syncProvider(app, 'prov-1');
-    expect(mem.queries.some((q) => q.table === 'product_sources')).toBe(false);
-    expect(mem.queries.some((q) => q.table === 'products')).toBe(false);
+    mem.tables.products = [
+      { ...makeProduct({ id: 'affected', cost_basis: 9.5 }) },
+      { ...makeProduct({ id: 'fallback', cost_basis: 20 }) },
+      { ...makeProduct({ id: 'unrelated', cost_basis: 30 }) },
+    ];
+    mem.tables.product_sources = [
+      { product_id: 'affected', kind: 'provider', provider_product_id: 'pp-changed', is_enabled: true, priority: 0 },
+      { product_id: 'fallback', kind: 'provider', provider_product_id: 'pp-primary', is_enabled: true, priority: 0 },
+      { product_id: 'fallback', kind: 'provider', provider_product_id: 'pp-changed', is_enabled: true, priority: 1 },
+    ];
+
+    expect(await syncProvider(app, 'prov-1')).toMatchObject({ productsUpdated: 1 });
+    expect(mem.tables.products.map(({ id, name_en, cost_basis }) => ({ id, name_en, cost_basis }))).toEqual([
+      { id: 'affected', name_en: 'Updated supplier name', cost_basis: 10 },
+      { id: 'fallback', name_en: 'Test Pack', cost_basis: 20 },
+      { id: 'unrelated', name_en: 'Test Pack', cost_basis: 30 },
+    ]);
+    expect(mem.tables.products.filter((row) => row.restocked_at).map((row) => row.id)).toEqual(['affected', 'fallback']);
   });
 
   it('runAlerts skips product_groups when idle and stamps sold-out new products so they never loop', async () => {
