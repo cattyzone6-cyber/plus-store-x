@@ -25,7 +25,7 @@
   "vars": {
     "APP_ENV": "production",
     // this client's Supabase project (public URL, not a secret)
-    "SUPABASE_URL": "https://rcvlrphlxqmyuneramwv.supabase.co"
+    "SUPABASE_URL": "https://klzenhyfjufzydzefzkj.supabase.co"
   }
 
   // ── Optional (Workers Paid plan) ──────────────────────────────────────────
