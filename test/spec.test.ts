@@ -89,7 +89,7 @@ describe('provider adapter mapping', () => {
   const ctx: ProviderContext = { row: { base_url: 'https://api.acme.test/v1' } as ProviderRow, credentials: { api_key: 't' }, config: { spec: providerSpec } };
 
   it('normalizes products and asks the customer for required fields', () => {
-    const items = listItems({ data: [{ id: 7, title: 'CapCut Pro 1M', price: '2.5', stock: 3, img: '/i.png' }, { id: 8 }] }, providerSpec.endpoints.products);
+    const items = listItems({ data: [{ id: 7, title: 'CapCut Pro 1M', price: '2.5', stock: 3, img: '/i.png' }, { id: 8 }] }, providerSpec.endpoints.products)!;
     const p = normalizeSpecProduct(ctx, providerSpec, items[0])!;
     expect(p).toMatchObject({ external_id: '7', name: 'CapCut Pro 1M', cost: 2.5, stock: 3, image_url: 'https://api.acme.test/i.png', delivery_kind: 'activation' });
     expect(p.requirements.fields?.[0]).toMatchObject({ key: 'email', required: true, label_ar: 'الإيميل' });

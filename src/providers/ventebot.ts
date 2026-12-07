@@ -88,11 +88,13 @@ export const ventebot: ProviderAdapter = {
   },
 
   async listProducts(ctx) {
-    const res = await providerFetch<{ products: VbProduct[] }>(ctx.row.base_url, '/api/reseller/products', {
+    const res = await providerFetch<{ success?: boolean; products: VbProduct[] }>(ctx.row.base_url, '/api/reseller/products', {
       headers: headers(ctx),
       query: { lang: typeof ctx.config.lang === 'string' ? ctx.config.lang : undefined },
     });
-    return (res.products ?? [])
+    if (res?.success === false) throw new ProviderError('Supplier reported a catalog failure');
+    if (!Array.isArray(res?.products)) throw new ProviderError('Supplier response is missing a valid products array');
+    return res.products
       .filter((p) => !p.api_test && p.delivery_type !== 'api_test')
       .map((p) => normalizeVenteProduct(p, ctx.row.base_url));
   },

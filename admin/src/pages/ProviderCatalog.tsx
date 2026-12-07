@@ -18,7 +18,7 @@ export interface PP {
 }
 
 interface Cat { id: string; name_en: string; name_ar?: string | null }
-interface Group { id: string; name_en: string; name_ar: string | null; category_id: string | null; is_active: boolean }
+interface Group { id: string; name_en: string; category_id: string | null; is_active: boolean }
 interface Provider { id: string; name: string; last_sync_at: string | null; import_category_id?: string | null }
 
 const box = 'h-5 w-5 shrink-0 cursor-pointer accent-[#F5B301] disabled:cursor-not-allowed';
@@ -31,7 +31,7 @@ function NewCategoryForm({ onCreated, onCancel }: { onCreated: (c: Cat) => void;
   const create = async () => {
     const r = await run('cat', () => api<{ category: Cat }>('/categories', {
       body: { name_en: v.name_en.trim(), name_ar: v.name_ar.trim() || null, emoji: v.emoji.trim() || null },
-    }), { success: tx('Category created', 'تم إنشاء القسم'), invalidate: ['/categories'] });
+    }), { success: tx('Category created', 'تم إنشاء القسم'), invalidate: ['/categories', '/import/groups'] });
     if (r) onCreated(r.category);
   };
   return (
@@ -55,8 +55,7 @@ function ReviewSheet({ provider, picks, drops, onClose, onDone }: { provider: Pr
   const tx = useTx();
   const toast = useToast();
   const { run, busy } = useAction();
-  const cats = useApi<{ categories: Cat[] }>('/categories');
-  const groups = useApi<{ groups: Group[] }>('/import/groups');
+  const destinations = useApi<{ groups: Group[]; categories: Cat[] }>('/import/groups');
   const [extraCats, setExtraCats] = useState<Cat[]>([]);
   const [creatingFor, setCreatingFor] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, { cost: number | null; price: number | null }>>({});
@@ -64,10 +63,11 @@ function ReviewSheet({ provider, picks, drops, onClose, onDone }: { provider: Pr
 
   const allCats = useMemo(() => {
     const m = new Map<string, Cat>();
-    for (const c of [...(cats.data?.categories ?? []), ...extraCats]) m.set(c.id, c);
-    return [...m.values()];
-  }, [cats.data, extraCats]);
-  const groupList = groups.data?.groups ?? [];
+    for (const c of [...(destinations.data?.categories ?? []), ...extraCats]) m.set(c.id, c);
+    return m;
+  }, [destinations.data, extraCats]);
+  const groupList = destinations.data?.groups ?? [];
+  const defaultCategory = provider.import_category_id ?? '';
 
   // price preview with the real pricing rules
   useEffect(() => {
@@ -78,40 +78,44 @@ function ReviewSheet({ provider, picks, drops, onClose, onDone }: { provider: Pr
 
   // build the plan once existing products are known: group by product, auto-match existing ones by name
   useEffect(() => {
-    if (plan || !groups.data) return;
+    if (plan || !destinations.data) return;
     const byKey = new Map<string, PlanDest>();
     for (const pp of picks) {
       const key = pp.clean.key;
       let d = byKey.get(key);
       if (!d) {
-        const match = groupList.find((g) => g.name_en.trim().toLowerCase() === key);
-        d = { key, target: match?.id ?? 'new', name_en: pp.clean.product, name_ar: '', category_id: provider.import_category_id ?? '', packs: [] };
+        const match = groupList.find((g) => g.is_active && g.name_en.trim().toLowerCase() === key);
+        d = { key, target: match?.id ?? 'new', name_en: pp.clean.product, name_ar: '', category_id: defaultCategory, packs: [] };
         byKey.set(key, d);
       }
       d.packs.push({ pp, name_en: pp.name, name_ar: '' });
     }
     setPlan([...byKey.values()].sort((a, b) => a.name_en.localeCompare(b.name_en)));
-  }, [groups.data, picks, plan, groupList, provider.import_category_id]);
+  }, [destinations.data, picks, plan, groupList, defaultCategory]);
 
   const update = (i: number, patch: Partial<PlanDest>) => setPlan((cur) => cur!.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const updatePack = (i: number, k: number, patch: Partial<PlanPack>) =>
     setPlan((cur) => cur!.map((d, j) => (j === i ? { ...d, packs: d.packs.map((p, m) => (m === k ? { ...p, ...patch } : p)) } : d)));
 
-  const catOptions = [{ value: '', label: tx('— no category (Other products) —', '— بدون قسم (منتجات أخرى) —') }, ...allCats.map((c) => ({ value: c.id, label: c.name_en }))];
-  const destOptions = [{ value: 'new', label: tx('+ New product', '+ منتج جديد') }, ...groupList.map((g) => ({ value: g.id, label: g.name_en }))];
+  const catOptions = [{ value: '', label: tx('Uncategorized (Other products)', 'بدون قسم (منتجات أخرى)') }, ...Array.from(allCats.values(), (c) => ({ value: c.id, label: c.name_en }))];
+  const destOptions = [{ value: 'new', label: tx('+ New product', '+ منتج جديد') }, ...groupList.map((g) => ({
+    value: g.id, label: g.is_active ? g.name_en : `${g.name_en} (${tx('hidden', 'مخفي')})`,
+  }))];
   const packCount = plan?.reduce((n, d) => n + d.packs.length, 0) ?? 0;
   const newCount = plan?.filter((d) => d.target === 'new').length ?? 0;
-  const invalid = plan?.some((d) => d.target === 'new' && !d.name_en.trim()) || plan?.some((d) => d.packs.some((p) => !p.name_en.trim()));
+  const invalid = plan?.some((d) => (
+    d.target === 'new' ? !d.name_en.trim() || (!!d.category_id && !allCats.has(d.category_id)) : !groupList.some((g) => g.id === d.target)
+  ) || d.packs.some((p) => !p.name_en.trim()));
 
   const apply = async () => {
-    if (!plan) return;
+    if (!plan || invalid || destinations.error) return;
     const r = await run('apply', () => api<{ groups_created: number; packs_created: number; skipped: number; deleted: number; hidden: number }>('/import/apply', {
       body: {
         provider_id: provider.id,
         groups: plan.map((d) => ({
           ...(d.target === 'new'
             ? { new: { name_en: d.name_en.trim(), name_ar: d.name_ar.trim() || undefined, category_id: d.category_id || null } }
-            : { group_id: d.target }),
+            : { group_id: d.target, expected_category_id: groupList.find((g) => g.id === d.target)!.category_id }),
           packs: d.packs.map((p) => ({ pp_id: p.pp.id, name_en: p.name_en.trim(), name_ar: p.name_ar.trim() || undefined })),
         })),
         remove: drops.flatMap((p) => p.links.map((l) => l.product_id)),
@@ -137,31 +141,42 @@ function ReviewSheet({ provider, picks, drops, onClose, onDone }: { provider: Pr
           {tx(`${packCount} packs · ${newCount} new products · ${drops.length} to remove`, `${packCount} باقة · ${newCount} منتج جديد · ${drops.length} للحذف`)}
         </span>
         <Button onClick={onClose}>{tx('Cancel', 'إلغاء')}</Button>
-        <Button variant="primary" loading={busy === 'apply'} disabled={!plan || invalid || (!packCount && !drops.length)} onClick={apply}>{tx('Apply', 'تطبيق')}</Button>
+        <Button variant="primary" loading={busy === 'apply'} disabled={!plan || !!destinations.error || invalid || (!packCount && !drops.length)} onClick={apply}>{tx('Apply', 'تطبيق')}</Button>
       </>}>
-      {!plan && picks.length > 0 ? <Loading /> : (
+      {destinations.error ? <ErrorBox error={destinations.error} /> : !plan && picks.length > 0 ? <Loading /> : (
         <div className="space-y-4">
           <p className="text-xs text-ink-400">
             {tx('Packs keep their full name in the bot (e.g. "ChatGPT Plus 1M"); you can edit it. Packs of the same product are grouped under it.',
               'تبقى الباقات باسمها الكامل في البوت (مثلاً "ChatGPT Plus 1M") ويمكنك تعديله. الباقات من نفس المنتج تُجمع تحته.')}
+          </p>
+          <p className="text-xs text-ink-400">
+            {tx('New products and packs are imported as drafts. Publish them separately when ready.', 'تُستورد المنتجات والباقات الجديدة كمسودات. انشرها بشكل منفصل عندما تصبح جاهزة.')}
           </p>
           {(plan ?? []).map((d, i) => (
             <div key={d.key} className="rounded-lg border border-ink-700">
               <div className="space-y-3 border-b border-ink-700 bg-ink-900/40 p-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label={tx('Store product', 'المنتج في المتجر')}>
-                    <Select value={d.target} onChange={(e) => update(i, { target: e.target.value })} options={destOptions} />
+                    <Select value={d.target} onChange={(e) => { setCreatingFor(null); update(i, { target: e.target.value }); }} options={
+                      d.target !== 'new' && !groupList.some((g) => g.id === d.target)
+                        ? [{ value: d.target, label: tx('Unavailable product — choose another', 'المنتج غير متاح — اختر منتجاً آخر') }, ...destOptions]
+                        : destOptions
+                    } />
                   </Field>
                   {d.target === 'new' ? (
                     <Field label={tx('Category', 'القسم')}>
                       <div className="flex gap-2">
-                        <Select className="flex-1" value={d.category_id} onChange={(e) => update(i, { category_id: e.target.value })} options={catOptions} />
+                        <Select className="flex-1" value={d.category_id} onChange={(e) => update(i, { category_id: e.target.value })} options={
+                          d.category_id && !allCats.has(d.category_id)
+                            ? [{ value: d.category_id, label: tx('Unavailable category — choose another', 'القسم غير متاح — اختر قسماً آخر') }, ...catOptions]
+                            : catOptions
+                        } />
                         <Button size="sm" onClick={() => setCreatingFor(d.key)} aria-label={tx('New category', 'قسم جديد')}><FolderPlus className="h-4 w-4" /></Button>
                       </div>
                     </Field>
                   ) : (
                     <div className="self-end pb-2 text-sm text-ink-400">
-                      {tx('Category: ', 'القسم: ')}{allCats.find((c) => c.id === groupList.find((g) => g.id === d.target)?.category_id)?.name_en ?? tx('none', 'بدون')}
+                      {tx('Category: ', 'القسم: ')}{allCats.get(groupList.find((g) => g.id === d.target)?.category_id ?? '')?.name_en ?? tx('Uncategorized', 'بدون قسم')}
                     </div>
                   )}
                 </div>

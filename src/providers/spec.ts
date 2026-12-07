@@ -108,9 +108,13 @@ export const specProvider: ProviderAdapter = {
   async listProducts(ctx) {
     const spec = specOf(ctx);
     const body = await call(ctx, spec, spec.endpoints.products, {});
-    return listItems(body, spec.endpoints.products)
-      .map((it) => normalizeSpecProduct(ctx, spec, it))
-      .filter((p): p is NormalizedProduct => p !== null);
+    const items = listItems(body, spec.endpoints.products);
+    if (!items) throw new ProviderError('Supplier response is missing the configured products array');
+    return items.map((item) => {
+      const product = normalizeSpecProduct(ctx, spec, item);
+      if (!product) throw new ProviderError('Supplier catalog contains a product with no mapped ID or name');
+      return product;
+    });
   },
 
   async purchase(ctx, req) {

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { ProductGroupRow, ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow } from '../../types';
+import type { CategoryRow, ProductGroupRow, ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow } from '../../types';
 import { db } from '../../lib/db';
 import { getSettings } from '../../lib/settings';
 import { cleanProviderName, durationText } from '../../lib/names';
@@ -182,6 +182,7 @@ providerRoutes.post('/providers/:id/sync', async (c) => {
   const id = c.req.param('id');
   try {
     const stats = await syncProvider(appCtx(c), id, { force: true });
+    if (stats.errors?.length) return c.json({ ok: false, error: stats.errors.join('; '), stats }, 502);
     await log(c, 'provider.sync', 'provider', id);
     return c.json({ ok: true, stats });
   } catch (e) {
@@ -266,6 +267,37 @@ providerRoutes.post('/provider-products/mark-seen', async (c) => {
 
 const EMOJI_RE = /\p{Extended_Pictographic}/u;
 
+type ImportCategory = Pick<CategoryRow, 'id' | 'parent_id' | 'name_en' | 'is_active'>;
+
+async function importCategories(env: AdminEnv['Bindings']) {
+  const rows = new Map<string, ImportCategory>();
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const page = check(await db(env).from('categories').select('id,parent_id,name_en,is_active').order('id').range(offset, offset + pageSize - 1)) as ImportCategory[];
+    for (const row of page) rows.set(row.id, row);
+    if (page.length < pageSize) break;
+  }
+  const visible = new Map<string, ImportCategory>();
+  for (const row of rows.values()) {
+    const path = new Set<string>();
+    let node: ImportCategory | undefined = row;
+    while (node?.is_active && !path.has(node.id)) {
+      if (visible.has(node.id) || node.parent_id === null) {
+        for (const id of path) visible.set(id, rows.get(id)!);
+        visible.set(node.id, node);
+        break;
+      }
+      path.add(node.id);
+      node = rows.get(node.parent_id);
+    }
+  }
+  return visible;
+}
+
+function requireImportCategory(categoryId: string | null, visible: ReadonlyMap<string, ImportCategory>) {
+  if (categoryId !== null && !visible.has(categoryId)) fail(422, 'Import category is hidden or no longer exists. Choose a visible category or Uncategorized.');
+}
+
 function productFromPP(pp: ProviderProductRow, categoryId: string | null) {
   return {
     category_id: categoryId,
@@ -276,6 +308,7 @@ function productFromPP(pp: ProviderProductRow, categoryId: string | null) {
     warranty_days: pp.warranty_days ?? 0,
     pricing_mode: 'markup',
     auto_sync_info: true,
+    is_active: false,
   };
 }
 
@@ -314,12 +347,15 @@ providerRoutes.post('/import', async (c) => {
     const fresh = pps.filter((pp) => !already.has(pp.id));
     skipped = pps.length - fresh.length;
     if (!fresh.length) fail(409, `All ${pps.length} selected products are already in the store`);
+    const categories = await importCategories(c.env);
 
     // bulk inserts (Workers Free allows ~50 outgoing calls per request): ids are generated
     // here so every source row can point at its product without a read-back
     const products = fresh.map((pp) => {
       const o = perItem.get(pp.id);
-      const base = productFromPP(pp, o && o.category_id !== undefined ? o.category_id : (b.category_id ?? null));
+      const categoryId = o?.category_id !== undefined ? o.category_id : (b.category_id ?? null);
+      requireImportCategory(categoryId, categories);
+      const base = productFromPP(pp, categoryId);
       // a name typed in the review is kept: sync will not overwrite it.
       // Every row carries the same keys (a bulk insert sends missing keys as NULL).
       const renamed = !!o?.name_en && o.name_en !== pp.name;
@@ -346,6 +382,7 @@ providerRoutes.post('/import', async (c) => {
   } else {
     let productId = b.product_id;
     if (!productId) {
+      if (b.category_id) requireImportCategory(b.category_id, await importCategories(c.env));
       const base = productFromPP(pps[0], b.category_id ?? null);
       const named = b.name_en ? { name_en: b.name_en, name_ar: b.name_ar || null, locked_fields: ['name_en'] } : {};
       const product = check(await db(c.env).from('products').insert({ ...base, ...named, routing: b.routing ?? 'priority' }).select('id').single()) as { id: string };
@@ -374,8 +411,16 @@ providerRoutes.post('/import', async (c) => {
 
 /** Existing products (groups) for the review's "add to existing" choice. */
 providerRoutes.get('/import/groups', async (c) => {
-  const rows = check(await db(c.env).from('product_groups').select('id,name_en,name_ar,category_id,is_active').order('name_en')) as Pick<ProductGroupRow, 'id' | 'name_en' | 'name_ar' | 'category_id' | 'is_active'>[];
-  return c.json({ ok: true, groups: rows });
+  const [groups, categories] = await Promise.all([
+    db(c.env).from('product_groups').select('id,name_en,name_ar,category_id,is_active').order('name_en'),
+    importCategories(c.env),
+  ]);
+  const rows = check(groups) as Pick<ProductGroupRow, 'id' | 'name_en' | 'name_ar' | 'category_id' | 'is_active'>[];
+  return c.json({
+    ok: true,
+    groups: rows.filter((g) => g.category_id === null || categories.has(g.category_id)),
+    categories: [...categories.values()].sort((a, b) => a.name_en.localeCompare(b.name_en)),
+  });
 });
 
 /** A pack row as it would be created, so pricing can be previewed with the real rules. */
@@ -416,6 +461,7 @@ const applySchema = z.object({
   provider_id: z.string().uuid(),
   groups: z.array(z.object({
     group_id: z.string().uuid().optional(),
+    expected_category_id: z.string().uuid().nullable().optional(),
     new: z.object({
       name_en: z.string().trim().min(1).max(200),
       name_ar: z.string().trim().max(200).optional(),
@@ -458,9 +504,10 @@ providerRoutes.post('/import/apply', async (c) => {
 
   const existingIds = [...new Set(b.groups.map((g) => g.group_id).filter(Boolean) as string[])];
   const existing = existingIds.length
-    ? (check(await db(env).from('product_groups').select('id,category_id').in('id', existingIds)) as { id: string; category_id: string | null }[])
+    ? (check(await db(env).from('product_groups').select('id,category_id').in('id', existingIds)) as Pick<ProductGroupRow, 'id' | 'category_id'>[])
     : [];
   const existingMap = new Map(existing.map((g) => [g.id, g]));
+  const categories = b.groups.length ? await importCategories(env) : new Map<string, ImportCategory>();
 
   const fill = (tpl: string | null, name: string) => (tpl && tpl.trim() ? tpl.replace(/\{name\}/g, name) : null);
   const newGroups: Record<string, unknown>[] = [];
@@ -474,13 +521,16 @@ providerRoutes.post('/import/apply', async (c) => {
     if (g.group_id) {
       const ex = existingMap.get(g.group_id);
       if (!ex) fail(404, 'Product not found (it may have been deleted)');
+      if (g.expected_category_id !== undefined && g.expected_category_id !== ex.category_id) {
+        fail(409, 'Product category changed since review. Refresh and review the import again.');
+      }
       groupId = ex.id;
       categoryId = ex.category_id;
     } else {
       const nw = g.new!;
       const firstPp = g.packs.map((p) => ppMap.get(p.pp_id)).find(Boolean);
       groupId = crypto.randomUUID();
-      categoryId = nw.category_id ?? provider.import_category_id ?? null;
+      categoryId = nw.category_id === undefined ? (provider.import_category_id ?? null) : nw.category_id;
       newGroups.push({
         id: groupId,
         category_id: categoryId,
@@ -490,8 +540,10 @@ providerRoutes.post('/import/apply', async (c) => {
         description_ar: fill(provider.import_description_ar, nw.name_ar || nw.name_en),
         emoji: firstPp?.emoji && EMOJI_RE.test(firstPp.emoji) ? firstPp.emoji : null,
         image_url: firstPp?.image_url ?? null,
+        is_active: false,
       });
     }
+    requireImportCategory(categoryId, categories);
 
     for (const item of g.packs) {
       const pp = ppMap.get(item.pp_id);
@@ -521,17 +573,28 @@ providerRoutes.post('/import/apply', async (c) => {
         cost_basis: pp.cost == null ? null : Number(pp.cost),
         auto_sync_info: true,
         locked_fields: edited ? ['name_en'] : [],
-        is_active: true,
+        is_active: false,
       });
       sources.push({ product_id: id, kind: 'provider', provider_product_id: pp.id, priority: 0 });
     }
   }
 
   // ── packs to remove (only packs fed by THIS provider) ──
-  let removeIds: string[] = [];
-  if (b.remove.length) {
-    const own = check(await db(env).from('product_sources').select('product_id,provider_products!inner(provider_id)').in('product_id', b.remove).eq('provider_products.provider_id', provider.id)) as { product_id: string }[];
-    removeIds = [...new Set(own.map((r) => r.product_id))];
+  const removeIds: string[] = [];
+  for (let i = 0; i < b.remove.length; i += 100) {
+    const sourceRows = check(await db(env).from('product_sources').select('product_id,provider_products(provider_id)')
+      .in('product_id', b.remove.slice(i, i + 100))) as unknown as {
+      product_id: string; provider_products: { provider_id: string } | null;
+    }[];
+    const own = new Set<string>();
+    const other = new Set<string>();
+    for (const row of sourceRows) {
+      (row.provider_products?.provider_id === provider.id ? own : other).add(row.product_id);
+    }
+    for (const id of own) {
+      if (other.has(id)) fail(409, 'A selected pack has another fulfillment source. Remove its supplier link from the product editor instead.');
+      removeIds.push(id);
+    }
   }
 
   const createdGroups = newGroups.map((g) => g.id as string);

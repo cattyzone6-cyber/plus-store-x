@@ -27,6 +27,14 @@ function mockFetch(...replies: Reply[]) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([
+  ['ventebot', ventebot, { error: 'temporarily unavailable' }],
+  ['canboso', canboso, { products: null }],
+] as const)('rejects a malformed HTTP 200 catalog from %s', async (kind, adapter, body) => {
+  mockFetch({ body });
+  await expect(adapter.listProducts(ctx(kind, 'https://supplier.example'))).rejects.toThrow('valid products array');
+});
+
 describe('ventebot adapter', () => {
   const c = ctx('ventebot', 'https://vb.example.com');
 

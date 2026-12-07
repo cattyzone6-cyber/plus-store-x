@@ -20,7 +20,8 @@ import { pick } from '../lib/i18n';
 type HonoEnv = { Bindings: Env };
 export const landing = new Hono<HonoEnv>();
 
-const CACHE = 'public, max-age=60';
+const CACHE = 'public, max-age=60, s-maxage=300';
+const EMPTY_CATALOG: Data = { shelves: [], featured: [], products: 0 };
 const MAX_SHELF = 24;
 const MAX_FEATURED = 8;
 
@@ -79,9 +80,8 @@ interface Data {
   reviews?: PublicReview[];
 }
 
-async function loadData(env: Env, s: AppSettings, lang: Lang): Promise<Data> {
-  const empty: Data = { shelves: [], featured: [], products: 0 };
-  if (!s.landing.show_products) return empty;
+async function loadData(env: Env, s: AppSettings, lang: Lang): Promise<Data | null> {
+  if (!s.landing.show_products) return EMPTY_CATALOG;
   try {
     // Load categories, active product groups, and active packs in one pass (no duplicate queries).
     const [catsRes, groupsRes, packsRes] = await Promise.all([
@@ -172,7 +172,7 @@ async function loadData(env: Env, s: AppSettings, lang: Lang): Promise<Data> {
     };
   } catch (e) {
     console.error('landing data failed', e);
-    return empty;
+    return null;
   }
 }
 
@@ -1060,31 +1060,25 @@ function Page(props: { s: AppSettings; lang: Lang; data: Data; origin: string })
   );
 }
 
-const LANDING_CACHE_TTL_MS = 60_000;
-const htmlCache = new Map<string, { at: number; html: string }>();
-
 async function render(c: Context<HonoEnv>, forced?: Lang) {
+  const lang = langOf(c, forced);
+  // Only public, anonymous HTML. Equivalent paths and tracking parameters share a key.
+  const key = new Request(new URL(`/__landing-cache/v1/${lang}`, c.req.url));
+  const cache = typeof caches === 'undefined' ? undefined : caches.default;
+  const hit = await cache?.match(key);
+  if (hit) return hit;
+
   const s = await getSettings(c.env);
   if (!s.landing.enabled) {
     const bot = botLink(s, 'shop');
     return c.redirect(bot === '#' ? '/admin/' : bot, 302);
   }
-  const lang = langOf(c, forced);
   const origin = baseUrl(s, c.req.raw);
-  const cacheKey = `${lang}:${origin}`;
-  const hit = htmlCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < LANDING_CACHE_TTL_MS) {
-    return c.html(hit.html, 200, { 'Cache-Control': CACHE });
-  }
   const [data, reviews] = await Promise.all([loadData(c.env, s, lang), s.sales.show_reviews ? publicReviews(c.env, 6) : Promise.resolve([])]);
-  data.reviews = reviews;
-  const body = await (<Page s={s} lang={lang} data={data} origin={origin} />).toString();
-  const html = `<!doctype html>${body}`;
-  htmlCache.set(cacheKey, { at: Date.now(), html });
-  if (htmlCache.size > 20) {
-    for (const [k, v] of htmlCache) if (Date.now() - v.at >= LANDING_CACHE_TTL_MS) htmlCache.delete(k);
-  }
-  return c.html(html, 200, { 'Cache-Control': CACHE });
+  const body = await (<Page s={s} lang={lang} data={{ ...(data ?? EMPTY_CATALOG), reviews }} origin={origin} />).toString();
+  const response = c.html(`<!doctype html>${body}`, 200, { 'Cache-Control': data ? CACHE : 'no-store' });
+  if (cache && data) c.executionCtx.waitUntil(cache.put(key, response.clone()).catch((e) => console.error('landing cache write failed', e)));
+  return response;
 }
 
 /** Exported for local previews / tests (renders without touching the database). */

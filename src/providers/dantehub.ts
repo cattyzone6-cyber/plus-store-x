@@ -192,7 +192,8 @@ export const dantehub: ProviderAdapter = {
   async listProducts(ctx) {
     try {
       const r = await providerFetch<{ products: DhProduct[] }>(root(ctx.row.base_url), `${API}/products`, { headers: headers(ctx) });
-      return (r.products ?? [])
+      if (!Array.isArray(r?.products)) throw new ProviderError('Supplier response is missing a valid products array');
+      return r.products
         .filter((p) => ctx.config.include_test_products || !TEST_TITLES.test(p.title.replace(PE_MARKER, '').trim()))
         .map((p) => normalizeDanteProduct(p, ctx.config));
     } catch (e) {

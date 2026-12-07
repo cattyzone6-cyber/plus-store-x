@@ -122,6 +122,13 @@ export async function syncProvider(app: AppCtx, providerId: string, opts: { forc
   let feed: NormalizedProduct[];
   try {
     feed = await getAdapter(prov.kind).listProducts(await providerContext(env, prov));
+    if (!feed.length) throw new ProviderError('Supplier returned an empty catalog; kept the previous catalog');
+    for (const p of feed) {
+      if (typeof p.external_id !== 'string' || !p.external_id.trim() || /^(undefined|null)$/.test(p.external_id)
+        || typeof p.name !== 'string' || !p.name.trim()) {
+        throw new ProviderError('Supplier catalog contains an invalid product ID or name; kept the previous catalog');
+      }
+    }
   } catch (e) {
     await markSyncError(app, prov, e);
     return { ...stats, errors: [(e as Error).message] };

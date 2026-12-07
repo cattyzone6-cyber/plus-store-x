@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppCtx, Env } from '../src/env';
 import type { ProductRow } from '../src/types';
+import { landing } from '../src/http/landing';
 
 type Row = Record<string, unknown>;
 interface RecordedQuery { table: string; op: 'select' | 'insert' | 'upsert' | 'update'; cols?: string; payload?: unknown }
@@ -11,6 +12,8 @@ const mem = vi.hoisted(() => ({
   providerFeed: [] as Row[],
   broadcasts: [] as Row[],
   catalog: { stats: { total: 0, added: 0, updated: 0, removed: 0, restored: 0, priceChanged: 0 }, linked: [] as Row[] },
+  rejectCatalogReads: false,
+  mergeCatalog: vi.fn(),
 }));
 
 vi.mock('../src/lib/db', async (orig) => {
@@ -72,13 +75,14 @@ vi.mock('../src/lib/db', async (orig) => {
         return { data: this.mode === 'one' ? structuredClone(list[0]) : structuredClone(list), error: null };
       }
       const copy = rows.map((r) => structuredClone(r));
+      if (this.table === 'categories' && mem.rejectCatalogReads) throw new Error('Catalog unavailable');
       return { data: this.mode === 'one' ? copy[0] ?? null : copy, error: null };
     }
   }
   return {
     ...actual,
     db: () => ({ from: (t: string) => new Query(t) }),
-    rpc: async () => mem.catalog,
+    rpc: async () => { mem.mergeCatalog(); return mem.catalog; },
   };
 });
 
@@ -124,6 +128,8 @@ describe('Supabase egress protections', () => {
     mem.queries = [];
     mem.providerFeed = [];
     mem.catalog = { stats: { total: 0, added: 0, updated: 0, removed: 0, restored: 0, priceChanged: 0 }, linked: [] };
+    mem.mergeCatalog.mockClear();
+    mem.rejectCatalogReads = false;
     mem.tables = {
       providers: [{ id: 'prov-1', name: 'P1', kind: 'ventebot', enabled: true, last_sync_status: 'ok' }],
       provider_products: [],
@@ -134,6 +140,31 @@ describe('Supabase egress protections', () => {
       broadcasts: [],
       cron_state: [],
     };
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shares anonymous landing HTML across equivalent URLs but not across languages or hosts', async () => {
+    const stored = new Map<string, Response>();
+    vi.stubGlobal('caches', { default: {
+      match: async (key: Request) => stored.get(key.url)?.clone(),
+      put: async (key: Request, response: Response) => { stored.set(key.url, response); },
+    } });
+    const ctx = { waitUntil: (_task: Promise<unknown>) => undefined, passThroughOnException() {}, props: {} };
+    const page = (url: string) => landing.request(url, undefined, env, ctx);
+
+    const english = await page('https://store.example/en?campaign=one');
+    expect(await english.text()).toContain('<html lang="en"');
+    expect(mem.queries.some((q) => q.table === 'categories')).toBe(true);
+    mem.queries = [];
+    expect(await (await page('https://store.example/?campaign=two')).text()).toContain('<html lang="en"');
+    expect(mem.queries).toEqual([]);
+    expect(await (await page('https://store.example/?lang=ar')).text()).toContain('<html lang="ar"');
+    expect(mem.queries.some((q) => q.table === 'categories')).toBe(true);
+
+    mem.rejectCatalogReads = true;
+    expect((await page('https://another-store.example/en')).headers.get('Cache-Control')).toBe('no-store');
+    mem.rejectCatalogReads = false;
+    expect((await page('https://another-store.example/en')).headers.get('Cache-Control')).toContain('s-maxage=300');
   });
 
   it('loadOptions omits raw/bloat columns on provider_products and providers, and skips providers for stock/manual', async () => {
@@ -161,9 +192,21 @@ describe('Supabase egress protections', () => {
   });
 
   it('does not fetch store products or the stored provider catalog for upstream-only changes', async () => {
+    mem.providerFeed = [{ external_id: 'changed', name: 'Upstream item' }];
     mem.catalog.stats.updated = 1;
     expect(await syncProvider(app, 'prov-1')).toMatchObject({ updated: 1, productsUpdated: 0 });
     expect(mem.queries.filter((q) => ['provider_products', 'product_sources', 'products'].includes(q.table))).toEqual([]);
+  });
+
+  it.each([
+    { feed: [] },
+    { feed: [{ external_id: 'valid', name: 'Product' }, { external_id: 'undefined', name: 'Broken' }] },
+  ])('keeps the previous catalog for a bad supplier feed %#', async ({ feed }) => {
+    mem.providerFeed = feed;
+    const result = await syncProvider(app, 'prov-1');
+    expect(result.errors?.[0]).toContain('kept the previous catalog');
+    expect(mem.tables.providers[0].last_sync_status).toBe('error');
+    expect(mem.mergeCatalog).not.toHaveBeenCalled();
   });
 
   it('refreshes only affected store packs while keeping a higher-priority source authoritative', async () => {

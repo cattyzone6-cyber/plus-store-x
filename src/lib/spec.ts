@@ -104,10 +104,10 @@ export function mapFields(root: unknown, map: Record<string, string>): Record<st
   return out;
 }
 
-/** Items of a list endpoint (empty when the list path is missing or not an array). */
-export function listItems(body: unknown, ep: SpecEndpoint): unknown[] {
+/** Items of a list endpoint; null means the response did not contain the configured array. */
+export function listItems(body: unknown, ep: SpecEndpoint): unknown[] | null {
   const v = ep.list ? getPath(body, ep.list) : body;
-  return Array.isArray(v) ? v : [];
+  return Array.isArray(v) ? v : null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

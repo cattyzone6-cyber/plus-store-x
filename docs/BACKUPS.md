@@ -13,7 +13,7 @@ passphrase can open it.
 
 ## Turn it on (once)
 
-In **your** GitHub repository → Settings → Secrets and variables → Actions → New repository secret:
+Use a **private** GitHub repository. The workflow refuses to upload database backups from a public repository. In Settings → Secrets and variables → Actions → New repository secret, set:
 
 | Secret | Value |
 |---|---|
@@ -41,7 +41,7 @@ gpg --batch --pinentry-mode loopback --passphrase "YOUR_PASSPHRASE" -d store-db-
 tar -xzf backup.tar.gz
 ```
 
-You now have `schema.sql`, `data.sql` and `auth.sql`.
+Current artifacts contain `schema.sql`, `history_schema.sql` and `data.sql`. The data file includes admin logins and migration records. Older artifacts have a separate `auth.sql` instead.
 
 ## Restore into a new, empty Supabase project
 
@@ -50,19 +50,15 @@ creates duplicates.
 
 1. Create a new Supabase project and copy its connection string
    (Project Settings → Database → Connection string → URI, session mode).
-2. Load the files in this order with `psql` (install PostgreSQL client tools if needed):
+2. Restore with `psql` in one transaction so a failed import doesn't leave a partial store:
 
 ```bash
-psql "<connection string>" -f schema.sql
+psql "<new project connection string>" --single-transaction --set=ON_ERROR_STOP=1 \
+  --file=schema.sql --file=history_schema.sql \
+  --command='SET session_replication_role = replica' --file=data.sql
 ```
 
-```bash
-psql "<connection string>" -f auth.sql
-```
-
-```bash
-psql "<connection string>" -f data.sql
-```
+For older artifacts, omit `--file=history_schema.sql` and load `auth.sql` before `data.sql` in the same transaction. Compare the restored schema against the branch before repairing migration history. Supabase Storage files aren't contained in these SQL dumps; back them up separately if used.
 
 3. In Cloudflare, update the Worker secrets `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
    `SUPABASE_SERVICE_ROLE_KEY` to the new project. Keep the same `ENCRYPTION_KEY`, otherwise the

@@ -186,11 +186,13 @@ export const canboso: ProviderAdapter = {
   },
 
   async listProducts(ctx) {
-    const res = await providerFetch<{ walletCurrency?: string; products: CbProduct[] }>(ctx.row.base_url, '/api/v2/telegram-buyer/products', {
+    const res = await providerFetch<{ success?: boolean; walletCurrency?: string; products: CbProduct[] }>(ctx.row.base_url, '/api/v2/telegram-buyer/products', {
       headers: headers(ctx),
       query: { key: ctx.credentials.api_key },
     });
-    const products = res.products ?? [];
+    if (res?.success === false) throw new ProviderError('Supplier reported a catalog failure');
+    if (!Array.isArray(res?.products)) throw new ProviderError('Supplier response is missing a valid products array');
+    const products = res.products;
     const needsRate = products.some((p) => p.price?.currency && p.price.currency.toUpperCase() !== 'USD');
     const rate = needsRate ? await usdRate(ctx) : null;
     return products.map((p) => normalizeCanbosoProduct(p, ctx.row.base_url, rate));
