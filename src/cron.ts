@@ -11,6 +11,7 @@ import { runAlerts } from './services/alerts';
 import { askForRatings } from './services/ratings';
 import { runFavoriteAlerts } from './services/favorites';
 import { runDailySummary } from './services/dailySummary';
+import { purgeWebSessions } from './web/session';
 
 async function step(name: string, fn: () => Promise<unknown>): Promise<void> {
   try {
@@ -42,6 +43,8 @@ export const CRON_STEPS: Record<string, (app: AppCtx, now: Date) => Promise<unkn
   slow: async (app, now) => {
     if (now.getUTCMinutes() % 30 === 0) await checkProviderBalances(app);
     await finishDueGiveaways(app);
+    // website sign-ins that ran out (once an hour)
+    if (now.getUTCMinutes() === 0) await purgeWebSessions(app.env);
   },
 };
 

@@ -6,6 +6,11 @@ import { db, must } from '../lib/db';
 import { buildOption, priceProduct, type ProductPricing, type SourceOption } from './pricing';
 import { activeFlashSales, flashFor } from './flash-sales';
 
+/** viewProducts options: an explicit market (a website visitor) or, when undefined, the customer's own. */
+function mOpt(market: MarketConfig | null | undefined): { market?: MarketConfig | null } {
+  return market !== undefined ? { market } : {};
+}
+
 export interface ProductView {
   product: ProductRow;
   pricing: ProductPricing;
@@ -92,16 +97,16 @@ export async function viewProducts(
  * Active packs of a category that are NOT inside a product group (grouped packs are listed on
  * their group's screen), priced for this user. Sold-out items hidden if settings say so.
  */
-export async function listProducts(env: Env, s: AppSettings, categoryId: string, user: UserRow | null): Promise<ProductView[]> {
+export async function listProducts(env: Env, s: AppSettings, categoryId: string, user: UserRow | null, market?: MarketConfig | null): Promise<ProductView[]> {
   const rows = must(
     await db(env).from('products').select('*').eq('category_id', categoryId).is('group_id', null).eq('is_active', true).order('sort').order('name_en'),
     'products',
   ) as ProductRow[];
-  const views = await viewProducts(env, s, rows, user);
+  const views = await viewProducts(env, s, rows, user, mOpt(market));
   return views.filter((v) => v.pricing.unitPrice != null && (s.bot.show_sold_out || !v.pricing.soldOut));
 }
 
-export async function getProductView(env: Env, s: AppSettings, productId: string, user: UserRow | null): Promise<ProductView | null> {
+export async function getProductView(env: Env, s: AppSettings, productId: string, user: UserRow | null, market?: MarketConfig | null): Promise<ProductView | null> {
   const row = must(await db(env).from('products').select('*').eq('id', productId).maybeSingle(), 'product') as ProductRow | null;
   if (!row) return null;
   // a pack inside a hidden product is unavailable everywhere (deep links, checkout, reseller API)
@@ -109,18 +114,18 @@ export async function getProductView(env: Env, s: AppSettings, productId: string
     const g = must(await db(env).from('product_groups').select('is_active').eq('id', row.group_id).maybeSingle(), 'pack group') as { is_active: boolean } | null;
     if (g && !g.is_active) row.is_active = false;
   }
-  return (await viewProducts(env, s, [row], user))[0];
+  return (await viewProducts(env, s, [row], user, mOpt(market)))[0];
 }
 
 /** Every active, in-stock product (for the /product price list and the landing page). */
-export async function listAllProducts(env: Env, s: AppSettings, user: UserRow | null, opts: { featuredOnly?: boolean; includeSoldOut?: boolean } = {}): Promise<ProductView[]> {
+export async function listAllProducts(env: Env, s: AppSettings, user: UserRow | null, opts: { featuredOnly?: boolean; includeSoldOut?: boolean; market?: MarketConfig | null } = {}): Promise<ProductView[]> {
   let q = db(env).from('products').select('*').eq('is_active', true).order('sort').order('name_en');
   if (opts.featuredOnly) q = q.eq('is_featured', true);
   const [rows, hiddenGroups] = await Promise.all([
     q.then((r) => must(r, 'products') as ProductRow[]),
     inactiveGroupIds(env),
   ]);
-  const views = await viewProducts(env, s, rows.filter((r) => !r.group_id || !hiddenGroups.has(r.group_id)), user);
+  const views = await viewProducts(env, s, rows.filter((r) => !r.group_id || !hiddenGroups.has(r.group_id)), user, mOpt(opts.market));
   return views.filter((v) => v.pricing.unitPrice != null && (opts.includeSoldOut || !v.pricing.soldOut));
 }
 
@@ -160,12 +165,12 @@ export async function productCounts(env: Env): Promise<Map<string, number>> {
 export const UNCATEGORIZED = 'none';
 
 /** Active products without a category (shown as "Other products" in the bot). */
-export async function listUncategorizedProducts(env: Env, s: AppSettings, user: UserRow | null): Promise<ProductView[]> {
+export async function listUncategorizedProducts(env: Env, s: AppSettings, user: UserRow | null, market?: MarketConfig | null): Promise<ProductView[]> {
   const rows = must(
     await db(env).from('products').select('*').is('category_id', null).is('group_id', null).eq('is_active', true).order('sort').order('name_en'),
     'uncategorized products',
   ) as ProductRow[];
-  const views = await viewProducts(env, s, rows, user);
+  const views = await viewProducts(env, s, rows, user, mOpt(market));
   return views.filter((v) => v.pricing.unitPrice != null && (s.bot.show_sold_out || !v.pricing.soldOut));
 }
 
@@ -212,13 +217,13 @@ function toGroupView(group: ProductGroupRow, views: ProductView[], s: AppSetting
 }
 
 /** Packs of the given groups, priced in one batch. */
-async function groupPacks(env: Env, s: AppSettings, groups: ProductGroupRow[], user: UserRow | null): Promise<GroupView[]> {
+async function groupPacks(env: Env, s: AppSettings, groups: ProductGroupRow[], user: UserRow | null, market?: MarketConfig | null): Promise<GroupView[]> {
   if (!groups.length) return [];
   const rows = must(
     await db(env).from('products').select('*').in('group_id', groups.map((g) => g.id)).eq('is_active', true),
     'group packs',
   ) as ProductRow[];
-  const views = await viewProducts(env, s, rows, user);
+  const views = await viewProducts(env, s, rows, user, mOpt(market));
   const byGroup = new Map<string, ProductView[]>();
   for (const v of views) {
     const list = byGroup.get(v.product.group_id!) ?? [];
@@ -229,22 +234,22 @@ async function groupPacks(env: Env, s: AppSettings, groups: ProductGroupRow[], u
 }
 
 /** Group views for already loaded groups (best sellers, featured), in the given order. */
-export async function groupViews(env: Env, s: AppSettings, groups: ProductGroupRow[], user: UserRow | null): Promise<GroupView[]> {
-  return groupPacks(env, s, groups.filter((g) => g.is_active), user);
+export async function groupViews(env: Env, s: AppSettings, groups: ProductGroupRow[], user: UserRow | null, market?: MarketConfig | null): Promise<GroupView[]> {
+  return groupPacks(env, s, groups.filter((g) => g.is_active), user, market);
 }
 
 /** Active product groups of a category (null = groups without a category). */
-export async function listGroups(env: Env, s: AppSettings, categoryId: string | null, user: UserRow | null): Promise<GroupView[]> {
+export async function listGroups(env: Env, s: AppSettings, categoryId: string | null, user: UserRow | null, market?: MarketConfig | null): Promise<GroupView[]> {
   let q = db(env).from('product_groups').select('*').eq('is_active', true).order('sort').order('name_en');
   q = categoryId ? q.eq('category_id', categoryId) : q.is('category_id', null);
   const groups = must(await q, 'groups') as ProductGroupRow[];
-  return groupPacks(env, s, groups, user);
+  return groupPacks(env, s, groups, user, market);
 }
 
-export async function getGroupView(env: Env, s: AppSettings, groupId: string, user: UserRow | null): Promise<GroupView | null> {
+export async function getGroupView(env: Env, s: AppSettings, groupId: string, user: UserRow | null, market?: MarketConfig | null): Promise<GroupView | null> {
   const group = must(await db(env).from('product_groups').select('*').eq('id', groupId).maybeSingle(), 'group') as ProductGroupRow | null;
   if (!group || !group.is_active) return null;
-  return (await groupPacks(env, s, [group], user))[0] ?? null;
+  return (await groupPacks(env, s, [group], user, market))[0] ?? null;
 }
 
 /** Everything a category screen lists: its product groups, then its packs that have no group. */
@@ -253,10 +258,11 @@ export async function listCategoryEntries(
   s: AppSettings,
   categoryId: string | null,
   user: UserRow | null,
+  market?: MarketConfig | null,
 ): Promise<{ groups: GroupView[]; packs: ProductView[] }> {
   const [groups, packs] = await Promise.all([
-    listGroups(env, s, categoryId, user),
-    categoryId ? listProducts(env, s, categoryId, user) : listUncategorizedProducts(env, s, user),
+    listGroups(env, s, categoryId, user, market),
+    categoryId ? listProducts(env, s, categoryId, user, market) : listUncategorizedProducts(env, s, user, market),
   ]);
   return { groups, packs };
 }

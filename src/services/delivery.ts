@@ -79,7 +79,7 @@ export async function sendOrderTxt(app: AppCtx, order: OrderRow): Promise<void> 
  * receives {code, product, qty, total, amount}.
  */
 export async function sendOrderStatusMessage(app: AppCtx, order: OrderRow, key: string, vars: Record<string, unknown> = {}): Promise<void> {
-  if (order.channel !== 'bot') return;
+  if (order.channel === 'api') return;
   const { env } = app;
   const [s, user] = await Promise.all([getSettings(env), getUser(env, order.user_id)]);
   if (!user) return;

@@ -293,7 +293,7 @@ export interface OrderRow {
   warranty_days: number;
   warranty_until: string | null;
   idempotency_key: string | null;
-  channel: 'bot' | 'api';
+  channel: 'bot' | 'api' | 'web';
   attempts: number;
   next_check_at: string | null;
   error: string | null;
