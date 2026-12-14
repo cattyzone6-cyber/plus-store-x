@@ -9,7 +9,7 @@ import { Badge, Button, Card, ErrorBox, Field, Input, Loading, NumberInput, Page
 
 interface Market {
   slug: string; name_en: string; name_ar: string; bot_username: string; hosts: string[];
-  markup_percent: number; markup_fixed: number; payment_methods: string[]; default_lang: '' | 'en' | 'ar'; active: boolean;
+  markup_percent: number; markup_fixed: number; payment_methods: string[]; default_lang: '' | 'en' | 'ar'; active: boolean; display_currency?: 'USD' | 'USDT' | 'SYP';
 }
 interface MarketItem extends Market {
   token_set: boolean; token_masked: string; expected_webhook: string; users: number;
@@ -20,17 +20,18 @@ interface MarketItem extends Market {
 const BUILT_IN = [
   { value: 'binance_pay', label: 'Binance Pay' },
   { value: 'binance_id', label: 'Binance Pay ID' },
+  { value: 'bybit_uid', label: 'Bybit UID' },
   { value: 'nowpayments', label: 'NOWPayments (USDT / USDC)' },
   { value: 'shamcash', label: 'ShamCash' },
 ];
 
 function blank(): Market {
-  return { slug: '', name_en: '', name_ar: '', bot_username: '', hosts: [], markup_percent: 15, markup_fixed: 0, payment_methods: [], default_lang: 'ar', active: true };
+  return { slug: '', name_en: '', name_ar: '', bot_username: '', hosts: [], markup_percent: 15, markup_fixed: 0, payment_methods: [], default_lang: 'ar', active: true, display_currency: 'SYP' };
 }
 
 function strip(m: MarketItem | Market): Market {
-  const { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active } = m;
-  return { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active };
+  const { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency } = m;
+  return { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency: display_currency ?? 'USD' };
 }
 
 function BotBox({ m }: { m: MarketItem }) {
@@ -119,6 +120,9 @@ export default function Markets() {
                 </Field>
                 <Field label={tx('Language for new customers', 'لغة العملاء الجدد')}>
                   <Select value={m.default_lang} onChange={(e) => set(i, { default_lang: e.target.value as Market['default_lang'] })} options={[{ value: '', label: tx('Bot default', 'افتراضي البوت') }, { value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]} />
+                </Field>
+                <Field label={tx('Prices shown in', 'عرض الأسعار بـ')} hint={tx('The wallet stays in USD. SYP uses the rate in Settings → Payments → ShamCash.', 'المحفظة تبقى بالدولار. الليرة تستخدم السعر في الإعدادات ← الدفع ← شام كاش.')}>
+                  <Select value={m.display_currency ?? 'USD'} onChange={(e) => set(i, { display_currency: e.target.value as Market['display_currency'] })} options={[{ value: 'USDT', label: 'USDT' }, { value: 'SYP', label: tx('SYP (Syrian pounds)', 'ل.س (ليرة سورية)') }, { value: 'USD', label: 'USD ($)' }]} />
                 </Field>
                 <Field label={tx('Name (EN)', 'الاسم (إنجليزي)')}><Input value={m.name_en} onChange={(e) => set(i, { name_en: e.target.value })} /></Field>
                 <Field label={tx('Name (AR)', 'الاسم (عربي)')}><Input value={m.name_ar} onChange={(e) => set(i, { name_ar: e.target.value })} /></Field>

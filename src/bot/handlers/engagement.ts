@@ -1,4 +1,5 @@
 import type { BotContext } from '../context';
+import { money, moneyFmt } from '../context';
 import { answer, plain, setState, show, tr } from '../context';
 import { backHomeRow, btn, cb, fmtDate, fmtDateTime, homeRow, isActiveOrderForWarranty, loc, truncate } from '../ui';
 import { errorText } from './checkout';
@@ -65,7 +66,7 @@ export async function showGiveaway(ctx: BotContext, id: string): Promise<void> {
     winners: g.winners_count,
     entries,
     ends: fmtDateTime(g.ends_at, user.lang),
-    requirement: raw(Number(g.min_spent) > 0 ? tr(ctx, 'giveaway_requirement', { min: fmtUsd(g.min_spent) }) : ''),
+    requirement: raw(Number(g.min_spent) > 0 ? tr(ctx, 'giveaway_requirement', { min: money(ctx, g.min_spent) }) : ''),
     joined: raw(joined ? tr(ctx, 'giveaway_joined_yes') : ''),
   });
   const kb: InlineKeyboard = [];
@@ -78,7 +79,7 @@ export async function onJoinGiveaway(ctx: BotContext, id: string): Promise<void>
   const res = await joinGiveaway(ctx.st.env, id, ctx.st.user);
   const g = res === 'min_spent' ? await getGiveaway(ctx.st.env, id) : null;
   const key = res === 'ok' ? 'giveaway_join_ok' : res === 'already' ? 'giveaway_join_already' : res === 'min_spent' ? 'giveaway_join_min' : 'giveaway_ended';
-  await answer(ctx, plain(tr(ctx, key, { min: fmtUsd(g?.min_spent ?? 0) })), res !== 'ok');
+  await answer(ctx, plain(tr(ctx, key, { min: money(ctx, g?.min_spent ?? 0) })), res !== 'ok');
   await showGiveaway(ctx, id);
 }
 

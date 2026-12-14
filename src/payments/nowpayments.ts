@@ -1,4 +1,5 @@
 import type { AppCtx, Env } from '../env';
+import { moneyForUser } from '../lib/markets';
 import type { AppSettings } from '../lib/settings';
 import type { DepositRow } from '../types';
 import type { CheckResult, DepositInstructions, PaymentGateway } from './types';
@@ -16,7 +17,10 @@ export function apiBase(s: AppSettings): string {
   return s.payments.nowpayments.sandbox ? 'https://api-sandbox.nowpayments.io/v1' : 'https://api.nowpayments.io/v1';
 }
 
-const COIN_ALIASES: Record<string, string> = { usdtbep20: 'usdtbsc', usdtbnb: 'usdtbsc', bep20: 'usdtbsc', trc20: 'usdttrc20', usdttron: 'usdttrc20' };
+const COIN_ALIASES: Record<string, string> = {
+  usdtbep20: 'usdtbsc', usdtbnb: 'usdtbsc', bep20: 'usdtbsc', trc20: 'usdttrc20', usdttron: 'usdttrc20',
+  usdcbep20: 'usdcbsc', usdcerc20: 'usdc', usdcpolygon: 'usdcmatic',
+};
 
 /** NOWPayments coin code: lowercase letters/digits only ("USDT BSC" → "usdtbsc"); empty → USDT BEP20. */
 export function payCurrency(s: AppSettings): string {
@@ -32,6 +36,7 @@ export function normaliseCoin(raw: string | null | undefined): string {
 export const COIN_LABELS: Record<string, string> = {
   usdtbsc: 'USDT · BEP20 (BNB Smart Chain)', usdttrc20: 'USDT · TRC20 (Tron)', usdtton: 'USDT · TON',
   usdtsol: 'USDT · Solana', usdtmatic: 'USDT · Polygon', usdterc20: 'USDT · ERC20 (Ethereum)',
+  usdcbsc: 'USDC · BEP20 (BNB Smart Chain)', usdcsol: 'USDC · Solana', usdcmatic: 'USDC · Polygon', usdc: 'USDC · ERC20 (Ethereum)',
 };
 
 /** Coins the customer can pick, first = default; falls back to the legacy single coin. */
@@ -129,10 +134,11 @@ async function create(app: AppCtx, s: AppSettings, input: GatewayInput): Promise
 
   const em = await getEmojiResolver(env, s);
   const lang = input.lang;
-  const currency = (p.pay_currency ?? coin).toLowerCase().startsWith('usdt') ? 'USDT' : (p.pay_currency ?? coin).toUpperCase();
+  const code = (p.pay_currency ?? coin).toLowerCase();
+  const currency = code.startsWith('usdt') ? 'USDT' : code.startsWith('usdc') ? 'USDC' : code.toUpperCase();
   const html = t(s, lang, 'pay_nowpayments_instructions', {
-    credit: fmtUsd(deposit.amount_usd),
-    fee_line: raw(Number(deposit.fee_usd) > 0 ? t(s, lang, 'pay_fee_line', { fee: fmtUsd(deposit.fee_usd) }, em) : ''),
+    credit: moneyForUser(s, input.user)(deposit.amount_usd),
+    fee_line: raw(Number(deposit.fee_usd) > 0 ? t(s, lang, 'pay_fee_line', { fee: moneyForUser(s, input.user)(deposit.fee_usd) }, em) : ''),
     amount: fmtAmount(p.pay_amount),
     currency,
     address: p.pay_address,
@@ -221,6 +227,7 @@ async function check(app: AppCtx, s: AppSettings, deposit: DepositRow, hint?: { 
 }
 
 export const nowpayments: PaymentGateway = {
+  variants: (s) => enabledCoins(s).map((c) => ({ id: c, label_en: COIN_LABELS[c] ?? c.toUpperCase(), label_ar: COIN_LABELS[c] ?? c.toUpperCase() })),
   method: 'nowpayments',
   isEnabled: (s) => s.payments.nowpayments.enabled,
   minAmount: (s) => Math.max(s.payments.min_deposit, s.payments.nowpayments.min_amount),

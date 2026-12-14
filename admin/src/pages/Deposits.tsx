@@ -92,7 +92,7 @@ export default function Deposits() {
             <Input placeholder={tx('User id, reference, tx id…', 'رقم الزبون، المرجع، رقم العملية…')} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="sm:max-w-xs" />
             <div className="grid grid-cols-2 gap-2 sm:contents">
               <Select className="sm:max-w-[180px]" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: tx('Any status', 'كل الحالات') }, ...['pending', 'confirming', 'paid', 'expired', 'rejected', 'cancelled', 'failed'].map((s) => ({ value: s, label: label(s) }))]} />
-              <Select className="sm:max-w-[180px]" value={method} onChange={(e) => setMethod(e.target.value)} options={[{ value: '', label: tx('Any method', 'كل الطرق') }, ...['binance_pay', 'binance_id', 'nowpayments', 'shamcash', 'admin'].map((s) => ({ value: s, label: label(s) }))]} />
+              <Select className="sm:max-w-[180px]" value={method} onChange={(e) => setMethod(e.target.value)} options={[{ value: '', label: tx('Any method', 'كل الطرق') }, ...['binance_pay', 'binance_id', 'bybit_uid', 'nowpayments', 'shamcash', 'admin'].map((s) => ({ value: s, label: label(s) }))]} />
             </div>
           </div>
         )}

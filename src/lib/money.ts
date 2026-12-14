@@ -40,6 +40,30 @@ export function fmtUsd(n: number | string | null | undefined): string {
   return `$${v.toFixed(2)}`;
 }
 
+/** How a market shows money to customers (the wallet itself is always USD). */
+export type DisplayCurrency = 'USD' | 'USDT' | 'SYP';
+
+/**
+ * A USD amount in a display currency: "$12.00", "12.00 USDT" or "1,885 SYP"
+ * (whole pounds, rounded up so a shown price is never short at the rate).
+ * SYP without a usable rate falls back to USD.
+ */
+export function fmtMoney(n: number | string | null | undefined, currency: DisplayCurrency, sypPerUsd = 0): string {
+  const v = Number(n ?? 0);
+  if (currency === 'SYP' && sypPerUsd > 0) {
+    const pounds = Math.ceil(Math.round(v * sypPerUsd * 100) / 100 - 1e-9);
+    return `${pounds.toLocaleString('en-US')} SYP`;
+  }
+  if (currency === 'USDT') return `${v.toFixed(2)} USDT`;
+  return fmtUsd(v);
+}
+
+/** An amount a customer typed in their display currency, as USD (2 decimals, never more than they typed). */
+export function displayToUsd(amount: number, currency: DisplayCurrency, sypPerUsd = 0): number {
+  if (currency === 'SYP' && sypPerUsd > 0) return Math.floor((amount / sypPerUsd) * 100) / 100;
+  return Math.round(amount * 100) / 100;
+}
+
 export function num(v: unknown, fallback = 0): number {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v) : NaN;
   return isFinite(n) ? n : fallback;

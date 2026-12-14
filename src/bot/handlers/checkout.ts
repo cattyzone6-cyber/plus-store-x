@@ -1,4 +1,5 @@
 import type { BotContext } from '../context';
+import { money, moneyFmt } from '../context';
 import { answer, plain, setState, show, tr } from '../context';
 import { btn, cb, discountPercent, homeRow, loc, priceHtml } from '../ui';
 import { productEmojiHtml, showProduct, showQuantity, warrantyText } from './shop';
@@ -7,7 +8,7 @@ import { getProductView } from '../../services/catalog';
 import { requiredInputs } from '../../services/pricing';
 import { cancelPendingOrder, createOrder, getOrder, OrderError, payOrderWithWallet } from '../../services/orders';
 import { getUser } from '../../services/users';
-import { enabledGateways, getGateway } from '../../payments';
+import { enabledGateways, getGateway, methodVariants } from '../../payments';
 import { createDeposit, DepositError, depositErrorText } from '../../services/deposits';
 import { TicketError } from '../../services/tickets';
 import { trackProductEvent } from '../../services/insights';
@@ -15,7 +16,6 @@ import { fmtUsd, round2 } from '../../lib/money';
 import { userMarket } from '../../lib/markets';
 import { escapeHtml, raw } from '../../lib/i18n';
 import { button, type InlineButton, type InlineKeyboard } from '../../lib/telegram';
-import { COIN_LABELS, enabledCoins } from '../../payments/nowpayments';
 import { customIdOf, methodName } from '../../payments/custom';
 import type { DepositMethod, OrderRow, RequirementField } from '../../types';
 
@@ -195,37 +195,37 @@ export async function showCheckout(ctx: BotContext, order: OrderRow): Promise<vo
   if (view?.pricing.firstOrder && udp > 0) {
     // first-order discount on its own line; the sale (if any) keeps the normal line
     const beforeFirst = round2(Number(order.subtotal) / (1 - udp / 100));
-    lines.push(tr(ctx, 'first_order_line', { p: udp, saved: fmtUsd(beforeFirst - Number(order.subtotal)) }));
+    lines.push(tr(ctx, 'first_order_line', { p: udp, saved: money(ctx, beforeFirst - Number(order.subtotal)) }));
     const salePct = discountPercent(beforeFirst, origSubtotal);
-    if (salePct > 0) lines.push(tr(ctx, 'checkout_discount_line', { label: tr(ctx, 'label_sale'), p: salePct, saved: fmtUsd(origSubtotal - beforeFirst) }));
+    if (salePct > 0) lines.push(tr(ctx, 'checkout_discount_line', { label: tr(ctx, 'label_sale'), p: salePct, saved: money(ctx, origSubtotal - beforeFirst) }));
   } else {
     const pct = discountPercent(Number(order.subtotal), origSubtotal);
     if (pct > 0) {
       const label = udp > 0 ? tr(ctx, 'label_special') : tr(ctx, 'label_sale');
-      lines.push(tr(ctx, 'checkout_discount_line', { label, p: pct, saved: fmtUsd(origSubtotal - Number(order.subtotal)) }));
+      lines.push(tr(ctx, 'checkout_discount_line', { label, p: pct, saved: money(ctx, origSubtotal - Number(order.subtotal)) }));
     }
   }
   if (order.promo_code && Number(order.discount_amount) > 0) {
-    lines.push(tr(ctx, 'checkout_promo_line', { code: order.promo_code, amount: fmtUsd(order.discount_amount) }));
+    lines.push(tr(ctx, 'checkout_promo_line', { code: order.promo_code, amount: money(ctx, order.discount_amount) }));
   }
-  const totalHtml = priceHtml(Number(order.total), origSubtotal > Number(order.total) ? origSubtotal : null);
+  const totalHtml = priceHtml(Number(order.total), origSubtotal > Number(order.total) ? origSubtotal : null, moneyFmt(ctx));
   lines.push(tr(ctx, 'checkout_total_line', { total: raw(totalHtml) }));
 
   const balance = Number(user.balance);
   const missing = round2(Math.max(0, Number(order.total) - balance));
   const html = tr(ctx, 'checkout', {
     summary: raw(lines.join('\n')),
-    balance: fmtUsd(balance),
-    balance_line: raw(missing > 0 ? tr(ctx, 'checkout_missing', { missing: fmtUsd(missing) }) : tr(ctx, 'checkout_enough')),
+    balance: money(ctx, balance),
+    balance_line: raw(missing > 0 ? tr(ctx, 'checkout_missing', { missing: money(ctx, missing) }) : tr(ctx, 'checkout_enough')),
   });
 
   const kb: InlineKeyboard = [];
   if (missing <= 0) {
-    kb.push([btn(ctx, 'btn_pay_wallet', cb('buy', order.id), 'wallet', 'success', { amount: fmtUsd(order.total) })]);
+    kb.push([btn(ctx, 'btn_pay_wallet', cb('buy', order.id), 'wallet', 'success', { amount: money(ctx, order.total) })]);
   } else {
     const gws = enabledGateways(s, userMarket(s, ctx.st.user));
     if (gws.length) {
-      kb.push([button({ text: tr(ctx, 'btn_add_to_wallet', { amount: fmtUsd(missing) }), emoji: 'deposit', data: cb('dep', 'o', order.id), style: 'primary' }, em)]);
+      kb.push([button({ text: tr(ctx, 'btn_add_to_wallet', { amount: money(ctx, missing) }), emoji: 'deposit', data: cb('dep', 'o', order.id), style: 'primary' }, em)]);
       for (const g of gws) kb.push([methodButton(ctx, 'pay_with', g.method, cb('pay', order.id, g.method))]);
     } else {
       kb.push([btn(ctx, 'btn_deposit', 'dep', 'deposit', 'primary')]);
@@ -246,7 +246,7 @@ export function methodButton(ctx: BotContext, keyPrefix: 'method' | 'pay_with', 
 }
 
 export function methodEmoji(m: DepositMethod): string {
-  return m === 'binance_pay' || m === 'binance_id' ? 'binance' : m === 'nowpayments' ? 'usdt' : m === 'shamcash' ? 'shamcash' : 'deposit';
+  return m === 'binance_pay' || m === 'binance_id' ? 'binance' : m === 'bybit_uid' ? 'usdt' : m === 'nowpayments' ? 'usdt' : m === 'shamcash' ? 'shamcash' : 'deposit';
 }
 
 async function ownPendingOrder(ctx: BotContext, orderId: number): Promise<OrderRow | null> {
@@ -287,7 +287,7 @@ export async function payWithGateway(ctx: BotContext, orderId: number, method: D
     // list methods for this order
     const kb: InlineKeyboard = enabledGateways(s, userMarket(s, ctx.st.user)).map((g) => [methodButton(ctx, 'pay_with', g.method, cb('pay', order.id, g.method))]);
     kb.push([btn(ctx, 'btn_back', cb('ck', order.id), 'back', s.bot.nav_style)]);
-    await show(ctx, tr(ctx, 'deposit_choose_method_order', { amount: fmtUsd(missing), code: order.code }), kb);
+    await show(ctx, tr(ctx, 'deposit_choose_method_order', { amount: money(ctx, missing), code: order.code }), kb);
     return;
   }
 
@@ -299,20 +299,21 @@ export async function payWithGateway(ctx: BotContext, orderId: number, method: D
   }
   if (!gw || !gw.isEnabled(s)) return void (await answer(ctx, tr(ctx, 'err_METHOD_DISABLED'), true));
 
-  // NOWPayments with several networks: ask which one first (pay:<order>:nowpayments:<coin>)
-  const coins = method === 'nowpayments' ? enabledCoins(s) : [];
-  if (coins.length > 1 && !(coin && coins.includes(coin))) {
-    const kb: InlineKeyboard = coins.map((c) => [{ text: COIN_LABELS[c] ?? c.toUpperCase(), callback_data: cb('pay', order.id, 'nowpayments', c), style: 'primary' } as InlineButton]);
+  // several networks (NOWPayments) or currencies (ShamCash): ask which one first (pay:<order>:<method>:<variant>)
+  const variants = methodVariants(s, method).map((v) => v.id);
+  if (variants.length > 1 && !(coin && variants.includes(coin))) {
+    const ar = ctx.st.user.lang === 'ar';
+    const kb: InlineKeyboard = methodVariants(s, method).map((v) => [{ text: ar ? v.label_ar : v.label_en, callback_data: cb('pay', order.id, method, v.id), style: 'primary' } as InlineButton]);
     kb.push([btn(ctx, 'btn_back', cb('pay', order.id), 'back', s.bot.nav_style)]);
-    await show(ctx, tr(ctx, 'deposit_choose_network'), kb);
+    await show(ctx, tr(ctx, method === 'nowpayments' ? 'deposit_choose_network' : 'deposit_choose_variant'), kb);
     return;
   }
 
   const amount = round2(Math.max(missing, gw.minAmount(s), s.payments.min_deposit));
   try {
-    const ins = await createDeposit(ctx.st.app, method, { user, amountUsd: amount, orderId: order.id, lang: user.lang, coin: coins.length ? (coin ?? coins[0]) : null });
+    const ins = await createDeposit(ctx.st.app, method, { user, amountUsd: amount, orderId: order.id, lang: user.lang, coin: variants.length ? (coin && variants.includes(coin) ? coin : variants[0]) : null });
     await answer(ctx);
-    await renderDepositInstructions(ctx, ins, { amountNote: amount > missing ? tr(ctx, 'deposit_min_note', { amount: fmtUsd(amount), missing: fmtUsd(missing) }) : '' });
+    await renderDepositInstructions(ctx, ins, { amountNote: amount > missing ? tr(ctx, 'deposit_min_note', { amount: money(ctx, amount), missing: money(ctx, missing) }) : '' });
   } catch (e) {
     await answer(ctx, plain(errorText(ctx, e)), true);
   }
@@ -343,7 +344,7 @@ export async function onPromoText(ctx: BotContext, text: string, data: Record<st
       promoCode: text.trim(),
     });
     await cancelPendingOrder(ctx.st.env, order.id, ctx.st.user.id);
-    await ctx.reply(tr(ctx, 'promo_applied', { code: next.promo_code ?? text.trim(), amount: fmtUsd(next.discount_amount) }), { parse_mode: 'HTML' });
+    await ctx.reply(tr(ctx, 'promo_applied', { code: next.promo_code ?? text.trim(), amount: money(ctx, next.discount_amount) }), { parse_mode: 'HTML' });
     await showCheckout(ctx, next);
   } catch (e) {
     await ctx.reply(errorText(ctx, e), { parse_mode: 'HTML' });

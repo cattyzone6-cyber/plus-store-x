@@ -1,4 +1,5 @@
 import type { AppCtx, Env } from '../env';
+import { moneyForUser } from '../lib/markets';
 import type { AppSettings } from '../lib/settings';
 import type { DepositRow } from '../types';
 import type { CheckResult, DepositInstructions, PaymentGateway } from './types';
@@ -54,9 +55,13 @@ export async function fetchPayTransactions(env: Env, startTime: number): Promise
   return res.data ?? [];
 }
 
-function txAmountUsdt(tx: PayTransaction): number {
-  if (tx.currency?.toUpperCase() === 'USDT') return Number(tx.amount);
-  const f = tx.fundsDetail?.find((x) => x.currency?.toUpperCase() === 'USDT');
+/** Dollar stablecoins accepted 1:1 for a Pay ID transfer. */
+export const PAY_ID_COINS = ['USDT', 'USDC'];
+
+/** The transfer's value in USD: its USDT or USDC amount (other coins are not matched). */
+export function txAmountUsdt(tx: PayTransaction): number {
+  if (PAY_ID_COINS.includes(tx.currency?.toUpperCase() ?? '')) return Number(tx.amount);
+  const f = tx.fundsDetail?.find((x) => PAY_ID_COINS.includes(x.currency?.toUpperCase() ?? ''));
   return f ? Number(f.amount) : NaN;
 }
 
@@ -150,9 +155,10 @@ async function create(app: AppCtx, s: AppSettings, input: GatewayInput): Promise
   const lang = input.lang;
   const instr = (lang === 'ar' ? cfg.instructions_ar : cfg.instructions_en) || cfg.instructions_en;
   const html = t(s, lang, auto ? 'pay_binance_id_instructions' : 'pay_binance_id_manual_instructions', {
-    credit: fmtUsd(deposit.amount_usd),
-    fee_line: raw(Number(deposit.fee_usd) > 0 ? t(s, lang, 'pay_fee_line', { fee: fmtUsd(deposit.fee_usd) }, em) : ''),
+    credit: moneyForUser(s, input.user)(deposit.amount_usd),
+    fee_line: raw(Number(deposit.fee_usd) > 0 ? t(s, lang, 'pay_fee_line', { fee: moneyForUser(s, input.user)(deposit.fee_usd) }, em) : ''),
     amount: fmtAmount(payAmount),
+    usdc_hint: raw(t(s, lang, 'pay_usdc_hint', {}, em)),
     pay_id: cfg.pay_id,
     receiver_line: raw(cfg.receiver_name ? t(s, lang, 'pay_receiver_line', { name: cfg.receiver_name }, em) : ''),
     reference: deposit.reference ?? '',

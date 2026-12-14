@@ -1,4 +1,5 @@
 import type { AppCtx, Env } from '../env';
+import { moneyForUser } from '../lib/markets';
 import type { AppSettings } from '../lib/settings';
 import type { DepositRow } from '../types';
 import type { CheckResult, DepositInstructions, PaymentGateway } from './types';
@@ -102,8 +103,8 @@ async function create(app: AppCtx, s: AppSettings, input: GatewayInput): Promise
 
   const em = await getEmojiResolver(env, s);
   const html = t(s, input.lang, 'pay_binance_pay_instructions', {
-    credit: fmtUsd(deposit.amount_usd),
-    fee_line: raw(Number(deposit.fee_usd) > 0 ? t(s, input.lang, 'pay_fee_line', { fee: fmtUsd(deposit.fee_usd) }, em) : ''),
+    credit: moneyForUser(s, input.user)(deposit.amount_usd),
+    fee_line: raw(Number(deposit.fee_usd) > 0 ? t(s, input.lang, 'pay_fee_line', { fee: moneyForUser(s, input.user)(deposit.fee_usd) }, em) : ''),
     amount: fmtAmount(amount),
     minutes: minutesLeft(deposit.expires_at),
     reference: deposit.reference ?? '',

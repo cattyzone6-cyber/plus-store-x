@@ -41,16 +41,36 @@ Turn it on in the admin panel → Settings → Markets.
 | Bot | the current bot | a new bot from @BotFather |
 | Website | `plustorex.store` | `sy.plustorex.store` |
 | Price | normal price | normal price + Syria markup, per-product overrides |
-| Payment | Binance, Bybit, USDT / USDC | ShamCash (through the `sham.ghawi.app` gateway), Binance, Bybit, USDT / USDC |
+| Prices shown in | USDT | SYP |
+| Payment | Binance, Bybit, USDT / USDC | ShamCash in SYP or USD (through the `sham.ghawi.app` gateway), Binance, Bybit, USDT / USDC |
 | ShamCash rate | – | 157 SYP per 1 USD (Payments → ShamCash) |
 
 `ghawi.app` and `sham.ghawi.app` belong to the coder (the ShamCash gateway service), not to the store.
+
+## Money and payments
+
+- **The wallet is always USD.** Balances, prices and orders are stored in dollars; each market only *shows*
+  them its own way: **Prices shown in** on the market (USDT, SYP or USD). SYP uses the one store rate,
+  Payments → ShamCash → *SYP per 1 USD* (new pounds, e.g. 157), rounded **up** to whole pounds.
+  A Syria customer who types a top-up amount types pounds; it is converted back to dollars.
+- **ShamCash** (*Customer pays in*): USD, SYP, or *Customer chooses* (the bot asks "SYP or USD" before the
+  amount). Either way the wallet gets the dollars asked for.
+- **ShamCash confirmation**: *Manual* (an admin approves the screenshot / transaction number) or
+  *Automatic (GH-Cash)*: the coder's `sham.ghawi.app` invoices the exact amount and confirms the transfer
+  by itself; a customer can paste the transaction number. Short, larger or older transfers always wait for
+  an admin. Needs the secret `ghcash_api_key` (Payments → API keys) and a linked ShamCash wallet there.
+  If GH-Cash is down and an account number is filled in, the customer still gets manual instructions.
+- **Bybit UID**: the customer sends USDT or USDC to the store's Bybit UID (free, instant). *Automatic*
+  needs a read-only Bybit API key (`bybit_api_key` / `bybit_api_secret`); random cents make each amount
+  unique. *Manual* = proof + admin.
+- **USDC**: Binance Pay ID and Bybit accept USDC 1:1 with USDT; NOWPayments can offer USDC networks
+  (BEP20, Solana, Polygon, ERC20): tick them in Payments.
 
 ## Setting up a new market (checklist)
 
 1. Create the bot with @BotFather and copy its token.
 2. Admin → Settings → Markets: turn markets on, add the market (slug e.g. `sy`), paste the bot token,
-   set the markup and the allowed payment methods, then press **Set webhook** for it.
+   set the markup, **Prices shown in** and the allowed payment methods, then press **Set webhook** for it.
 3. Optional: per-product prices or hiding in the product editor (Markets box).
 4. Move existing customers who belong there: Admin → Users → the customer → Market.
 
@@ -63,5 +83,11 @@ Turn it on in the admin panel → Settings → Markets.
 - Bot: `/webhook/telegram/:market` in `src/index.ts`; `handleTelegramWebhook` builds a market env whose
   `TELEGRAM_BOT_TOKEN` is that market's bot, so everything inside an update replies through the right bot.
 - Out-of-chat sends: `tg()` (`src/lib/telegram.ts`) picks the bot of the customer's market by `chat_id`.
+- Money shown to customers: `money(ctx, usd)` in the bot (`src/bot/context.ts`), `moneyForUser(s, user)`
+  elsewhere (`src/lib/markets.ts`); admin texts stay in USD (`fmtUsd`).
+- Gateway choices before the amount (NOWPayments network, ShamCash currency): `PaymentGateway.variants`,
+  button `dep:v:<method>:<id>` / `pay:<order>:<method>:<id>`, passed to `create()` as `coin`.
+- GH-Cash client: `src/payments/ghcash.ts` (pure `invoiceVerdict`); Bybit: `src/payments/bybitUid.ts`
+  (migration `20261214000002_bybit_uid.sql` allows the `bybit_uid` method).
 - Telegram file ids belong to one bot: a ShamCash proof sent to the Syria bot is read with the Syria token
   (`deposits.market`).

@@ -1,4 +1,5 @@
 import type { BotContext } from '../context';
+import { money, moneyFmt } from '../context';
 import { answer, plain, show, tr } from '../context';
 import { backHomeRow, cb, homeRow, loc, truncate } from '../ui';
 import { escapeHtml, raw } from '../../lib/i18n';
@@ -18,7 +19,7 @@ function bundleButton(ctx: BotContext, b: BundleView): InlineButton {
   const name = truncate(loc(b.bundle, 'name', ctx.st.user.lang), 36);
   const text = b.price.soldOut || b.price.price == null || b.unavailable
     ? tr(ctx, 'bundle_button_sold_out', { name })
-    : tr(ctx, 'bundle_button', { name, price: fmtUsd(b.price.price), p: Math.round(b.price.savePercent) });
+    : tr(ctx, 'bundle_button', { name, price: money(ctx, b.price.price), p: Math.round(b.price.savePercent) });
   return button({ text: plain(text), data: cb('bn', b.bundle.id), style: b.price.soldOut ? 'default' : 'success' }, ctx.st.em);
 }
 
@@ -55,7 +56,7 @@ export async function showBundle(ctx: BotContext, id: string): Promise<void> {
     const unit = l.view?.pricing.unitPrice;
     return !l.view || l.view.pricing.soldOut || unit == null
       ? tr(ctx, 'bundle_item_sold_out', { qty: l.qty, name })
-      : tr(ctx, 'bundle_item_line', { qty: l.qty, name, price: fmtUsd(round2(unit * l.qty)) });
+      : tr(ctx, 'bundle_item_line', { qty: l.qty, name, price: money(ctx, round2(unit * l.qty)) });
   }).join('\n');
   const desc = loc(b.bundle, 'description', lang);
   const ok = !b.unavailable && !b.price.soldOut && b.price.price != null;
@@ -63,14 +64,14 @@ export async function showBundle(ctx: BotContext, id: string): Promise<void> {
     name: loc(b.bundle, 'name', lang),
     description: raw(desc ? `<blockquote>${escapeHtml(desc)}</blockquote>\n` : ''),
     items: raw(items),
-    normal: fmtUsd(b.price.normal ?? 0),
-    price: fmtUsd(b.price.price ?? 0),
+    normal: money(ctx, b.price.normal ?? 0),
+    price: money(ctx, b.price.price ?? 0),
     p: Math.round(b.price.savePercent),
-    saved: fmtUsd(round2((b.price.normal ?? 0) - (b.price.price ?? 0))),
+    saved: money(ctx, round2((b.price.normal ?? 0) - (b.price.price ?? 0))),
     footer: raw(tr(ctx, b.unavailable ? 'bundle_footer_unavailable' : b.price.soldOut ? 'bundle_footer_sold_out' : 'bundle_footer_ok')),
   });
   const kb: InlineKeyboard = [];
-  if (ok) kb.push([button({ text: tr(ctx, 'btn_buy_bundle', { price: fmtUsd(b.price.price!) }), emoji: 'shop', data: cb('bnb', b.bundle.id), style: 'success' }, ctx.st.em)]);
+  if (ok) kb.push([button({ text: tr(ctx, 'btn_buy_bundle', { price: money(ctx, b.price.price!) }), emoji: 'shop', data: cb('bnb', b.bundle.id), style: 'success' }, ctx.st.em)]);
   kb.push(backHomeRow(ctx, b.bundle.category_id ? cb('c', b.bundle.category_id) : 'bnl'));
   await show(ctx, html, kb, { imageUrl: b.bundle.image_url });
 }
@@ -89,15 +90,15 @@ export async function askBuyBundle(ctx: BotContext, id: string): Promise<void> {
   const balance = Number(user.balance);
   if (balance + 0.004 < price) {
     const missing = round2(price - balance);
-    await show(ctx, tr(ctx, 'bundle_need_topup', { name, price: fmtUsd(price), balance: fmtUsd(balance), missing: fmtUsd(missing) }), [
-      [button({ text: tr(ctx, 'btn_topup_amount', { amount: fmtUsd(missing) }), emoji: 'deposit', data: 'dep', style: 'primary' }, ctx.st.em)],
+    await show(ctx, tr(ctx, 'bundle_need_topup', { name, price: money(ctx, price), balance: money(ctx, balance), missing: money(ctx, missing) }), [
+      [button({ text: tr(ctx, 'btn_topup_amount', { amount: money(ctx, missing) }), emoji: 'deposit', data: 'dep', style: 'primary' }, ctx.st.em)],
       backHomeRow(ctx, cb('bn', id)),
     ]);
     return;
   }
-  await show(ctx, tr(ctx, 'bundle_confirm', { name, price: fmtUsd(price), balance: fmtUsd(balance) }), [
+  await show(ctx, tr(ctx, 'bundle_confirm', { name, price: money(ctx, price), balance: money(ctx, balance) }), [
     // the nonce makes this screen's Pay button one purchase: a double tap is charged once
-    [button({ text: tr(ctx, 'btn_pay_bundle', { price: fmtUsd(price) }), emoji: 'confirm', data: cb('bnp', id, Math.round(price * 100), crypto.randomUUID().replace(/-/g, '').slice(0, 8)), style: 'success' }, ctx.st.em)],
+    [button({ text: tr(ctx, 'btn_pay_bundle', { price: money(ctx, price) }), emoji: 'confirm', data: cb('bnp', id, Math.round(price * 100), crypto.randomUUID().replace(/-/g, '').slice(0, 8)), style: 'success' }, ctx.st.em)],
     backHomeRow(ctx, cb('bn', id)),
   ]);
 }
@@ -116,7 +117,7 @@ export async function payBundle(ctx: BotContext, id: string, cents: number, nonc
   await answer(ctx);
   await show(ctx, tr(ctx, 'bundle_paid', {
     name: b ? loc(b.bundle, 'name', user.lang) : '',
-    price: fmtUsd(res.price),
+    price: money(ctx, res.price),
     count: res.orders.length,
     codes: raw(res.orders.map((o) => `• <code>${o.code}</code> ${escapeHtml(o.product_name)}`).join('\n')),
   }), [[button({ text: tr(ctx, 'btn_my_orders'), emoji: 'orders', data: 'orders:0', style: 'primary' }, ctx.st.em)], homeRow(ctx)]);

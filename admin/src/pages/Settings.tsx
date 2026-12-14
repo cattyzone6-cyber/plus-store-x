@@ -195,7 +195,7 @@ function Secrets({ keys }: { keys: string[] }) {
 }
 
 /** "Test keys" for one gateway: a read-only call with the saved keys, result shown inline. */
-function KeyTest({ method, label }: { method: 'binance_pay' | 'binance_id' | 'nowpayments'; label: string }) {
+function KeyTest({ method, label }: { method: 'binance_pay' | 'binance_id' | 'bybit_uid' | 'nowpayments' | 'shamcash'; label: string }) {
   const tx = useTx();
   const { run, busy } = useAction();
   const [res, setRes] = useState<{ ok: boolean; message: string } | null>(null);
@@ -469,6 +469,7 @@ export default function SettingsPage() {
               { path: 'gateway_costs.nowpayments', label: tx('NOWPayments fee you pay (%)', 'رسوم NOWPayments التي تدفعها (%)'), type: 'number', hint: tx('Only for net profit on the Profit page; customers are not charged this', 'لحساب صافي الربح في صفحة الأرباح فقط؛ لا تُضاف على الزبون') },
               { path: 'gateway_costs.binance_pay', label: tx('Binance Pay fee you pay (%)', 'رسوم Binance Pay التي تدفعها (%)'), type: 'number' },
               { path: 'gateway_costs.binance_id', label: tx('Binance Pay ID fee you pay (%)', 'رسوم Binance Pay ID التي تدفعها (%)'), type: 'number' },
+              { path: 'gateway_costs.bybit_uid', label: tx('Bybit fee you pay (%)', 'رسوم بايبت التي تدفعها (%)'), type: 'number' },
               { path: 'gateway_costs.shamcash', label: tx('ShamCash fee you pay (%)', 'رسوم شام كاش التي تدفعها (%)'), type: 'number' },
               yesNo(tx('Binance Pay (merchant API)', 'Binance Pay (واجهة التاجر)'), 'binance_pay.enabled', tx('Automatic. Needs a Binance Pay merchant account + keys below', 'تلقائي. يحتاج حساب تاجر Binance Pay + المفاتيح أدناه')),
               { path: 'binance_pay.fee_percent', label: tx('Binance Pay fee %', 'رسوم Binance Pay %'), type: 'number' },
@@ -478,16 +479,25 @@ export default function SettingsPage() {
               { path: 'binance_id.fee_percent', label: tx('Pay ID fee %', 'رسوم Pay ID %'), type: 'number' },
               yesNo(tx('Add random cents to match transfers', 'إضافة سنتات عشوائية لمطابقة التحويلات'), 'binance_id.unique_amount'),
               { path: 'binance_id.instructions_en', label: tx('Pay ID instructions (EN)', 'تعليمات Pay ID (إنجليزي)'), type: 'textarea' }, { path: 'binance_id.instructions_ar', label: tx('Pay ID instructions (AR)', 'تعليمات Pay ID (عربي)'), type: 'textarea', rtl: true },
+              yesNo(tx('Bybit UID (personal transfer)', 'Bybit UID (تحويل شخصي)'), 'bybit_uid.enabled', tx('Customer sends USDT / USDC to your Bybit UID — free and instant', 'يرسل العميل USDT / USDC إلى UID بايبت الخاص بك — مجاني وفوري')),
+              { path: 'bybit_uid.verify', label: tx('Bybit confirmation', 'تأكيد بايبت'), type: 'select', hint: tx('Manual: the customer sends a screenshot / transaction ID and you approve it. Automatic: needs a read-only Bybit API key below.', 'يدوي: يرسل العميل صورة / رقم العملية وتوافق عليها. تلقائي: يحتاج مفتاح Bybit API للقراءة فقط أدناه.'), options: [{ value: 'manual', label: tx('Manual review', 'مراجعة يدوية') }, { value: 'auto', label: tx('Automatic (read-only key)', 'تلقائي (مفتاح قراءة فقط)') }] },
+              { path: 'bybit_uid.uid', label: tx('Your Bybit UID', 'UID بايبت الخاص بك') }, { path: 'bybit_uid.receiver_name', label: tx('Receiver name shown to customers', 'اسم المستلم الظاهر للعملاء') },
+              { path: 'bybit_uid.fee_percent', label: tx('Bybit fee %', 'رسوم بايبت %'), type: 'number' },
+              yesNo(tx('Add random cents to match Bybit transfers', 'إضافة سنتات عشوائية لمطابقة تحويلات بايبت'), 'bybit_uid.unique_amount'),
+              { path: 'bybit_uid.instructions_en', label: tx('Bybit instructions (EN)', 'تعليمات بايبت (إنجليزي)'), type: 'textarea' }, { path: 'bybit_uid.instructions_ar', label: tx('Bybit instructions (AR)', 'تعليمات بايبت (عربي)'), type: 'textarea', rtl: true },
               yesNo(tx('NOWPayments (crypto)', 'NOWPayments (عملات رقمية)'), 'nowpayments.enabled'), { path: 'nowpayments.coins', label: tx('Coins and networks customers can pick', 'العملات والشبكات التي يختار منها الزبون'), type: 'checks', full: true, hint: tx('With more than one, the bot asks the customer which network. Each must also be enabled in your NOWPayments dashboard (Settings → Coins settings).', 'عند اختيار أكثر من واحدة يسأل البوت الزبون عن الشبكة. يجب تفعيل كل واحدة أيضاً في لوحة NOWPayments (Settings ← Coins settings).'), options: [
                 { value: 'usdtbsc', label: 'USDT · BEP20 (BNB Smart Chain)' }, { value: 'usdttrc20', label: 'USDT · TRC20 (Tron)' }, { value: 'usdtton', label: 'USDT · TON' },
                 { value: 'usdtsol', label: 'USDT · Solana' }, { value: 'usdtmatic', label: 'USDT · Polygon' }, { value: 'usdterc20', label: 'USDT · ERC20 (Ethereum)' },
+                { value: 'usdcbsc', label: 'USDC · BEP20 (BNB Smart Chain)' }, { value: 'usdcsol', label: 'USDC · Solana' }, { value: 'usdcmatic', label: 'USDC · Polygon' }, { value: 'usdc', label: 'USDC · ERC20 (Ethereum)' },
               ] },
               { path: 'nowpayments.min_amount', label: tx('NOWPayments minimum ($)', 'الحد الأدنى لـ NOWPayments ($)'), type: 'number' }, { path: 'nowpayments.fee_percent', label: tx('NOWPayments fee %', 'رسوم NOWPayments %'), type: 'number' },
               yesNo(tx('NOWPayments sandbox', 'وضع التجربة لـ NOWPayments'), 'nowpayments.sandbox'),
-              yesNo(tx('ShamCash (manual review)', 'شام كاش (مراجعة يدوية)'), 'shamcash.enabled'), { path: 'shamcash.account_name', label: tx('ShamCash account name', 'اسم حساب شام كاش') },
+              yesNo(tx('ShamCash', 'شام كاش'), 'shamcash.enabled'), { path: 'shamcash.account_name', label: tx('ShamCash account name', 'اسم حساب شام كاش') },
               { path: 'shamcash.account_number', label: tx('ShamCash account / wallet number', 'رقم حساب / محفظة شام كاش') },
-              { path: 'shamcash.currency', label: tx('Customer pays in', 'يدفع العميل بـ'), type: 'select', options: [{ value: 'USD', label: 'USD' }, { value: 'SYP', label: tx('SYP (converted)', 'ل.س (محوّلة)') }] },
-              { path: 'shamcash.syp_per_usd', label: tx('SYP per 1 USD', 'ل.س مقابل 1 دولار'), type: 'number' }, { path: 'shamcash.min_amount', label: tx('ShamCash minimum ($)', 'الحد الأدنى لشام كاش ($)'), type: 'number' },
+              { path: 'shamcash.currency', label: tx('Customer pays in', 'يدفع العميل بـ'), type: 'select', hint: tx('The wallet is always credited in USD. "Customer chooses" asks SYP or USD before the amount.', 'المحفظة تُشحن دائماً بالدولار. «يختار العميل» يسأله ل.س أو دولار قبل المبلغ.'), options: [{ value: 'USD', label: 'USD' }, { value: 'SYP', label: tx('SYP (converted)', 'ل.س (محوّلة)') }, { value: 'both', label: tx('Customer chooses (SYP or USD)', 'يختار العميل (ل.س أو دولار)') }] },
+              { path: 'shamcash.verify', label: tx('ShamCash confirmation', 'تأكيد شام كاش'), type: 'select', hint: tx('Manual: an admin approves the screenshot / transaction number. GH-Cash: sham.ghawi.app confirms the transfer by itself (save the GH-Cash API key below).', 'يدوي: يوافق المشرف على الصورة / رقم العملية. GH-Cash: يؤكد sham.ghawi.app التحويل تلقائياً (احفظ مفتاح GH-Cash أدناه).'), options: [{ value: 'manual', label: tx('Manual review', 'مراجعة يدوية') }, { value: 'ghcash', label: tx('Automatic (GH-Cash, sham.ghawi.app)', 'تلقائي (GH-Cash, sham.ghawi.app)') }] },
+              { path: 'shamcash.ghcash_wallet_id', label: tx('GH-Cash wallet id (optional)', 'معرّف محفظة GH-Cash (اختياري)'), hint: tx('Empty = the first active wallet of the key.', 'فارغ = أول محفظة نشطة للمفتاح.') },
+              { path: 'shamcash.syp_per_usd', label: tx('SYP per 1 USD (store rate)', 'ل.س مقابل 1 دولار (سعر المتجر)'), type: 'number', hint: tx('New pounds, e.g. 157. Also used to show prices in SYP (Markets).', 'بالليرة الجديدة مثل 157. يُستخدم أيضاً لعرض الأسعار بالليرة (الأسواق).') }, { path: 'shamcash.min_amount', label: tx('ShamCash minimum ($)', 'الحد الأدنى لشام كاش ($)'), type: 'number' },
               { path: 'shamcash.fee_percent', label: tx('ShamCash fee %', 'رسوم شام كاش %'), type: 'number' },
               { path: 'shamcash.qr_image_url', label: tx('ShamCash QR image', 'صورة QR لشام كاش'), type: 'image', full: true },
               { path: 'shamcash.instructions_en', label: tx('ShamCash instructions (EN)', 'تعليمات شام كاش (إنجليزي)'), type: 'textarea' }, { path: 'shamcash.instructions_ar', label: tx('ShamCash instructions (AR)', 'تعليمات شام كاش (عربي)'), type: 'textarea', rtl: true },
@@ -495,15 +505,17 @@ export default function SettingsPage() {
             <Card title={tx('Payment API keys (encrypted)', 'مفاتيح API للدفع (مشفّرة)')}>
               <p className="mb-3 text-xs text-ink-400">
                 {tx('Binance Pay merchant keys come from merchant.binance.com. The Pay ID method needs a read-only Binance API key. NOWPayments: API key + IPN secret from your dashboard; IPN URL is',
-                  'مفاتيح تاجر Binance Pay من merchant.binance.com. طريقة Pay ID تحتاج مفتاح Binance API للقراءة فقط. NOWPayments: مفتاح API + سر IPN من لوحة التحكم؛ رابط IPN هو')}{' '}
+                  'مفاتيح تاجر Binance Pay من merchant.binance.com. طريقة Pay ID تحتاج مفتاح Binance API للقراءة فقط، و Bybit UID مفتاح بايبت للقراءة فقط. GH-Cash: مفتاح ghc_… من sham.ghawi.app. NOWPayments: مفتاح API + سر IPN من لوحة التحكم؛ رابط IPN هو')}{' '}
                 <code className="break-all">{`${location.origin}/webhook/nowpayments`}</code>
               </p>
-              <Secrets keys={['binance_pay_api_key', 'binance_pay_secret_key', 'binance_api_key', 'binance_api_secret', 'nowpayments_api_key', 'nowpayments_ipn_secret']} />
+              <Secrets keys={['binance_pay_api_key', 'binance_pay_secret_key', 'binance_api_key', 'binance_api_secret', 'bybit_api_key', 'bybit_api_secret', 'nowpayments_api_key', 'nowpayments_ipn_secret', 'ghcash_api_key']} />
               <div className="mt-4 space-y-2 border-t border-ink-700 pt-3">
                 <p className="text-xs text-ink-400">{tx('Save the keys first, then test them. Each test makes one read-only call — nothing is charged.', 'احفظ المفاتيح أولاً ثم اختبرها. كل اختبار يجري طلب قراءة واحداً — بلا أي خصم.')}</p>
                 <KeyTest method="binance_pay" label={tx('Binance Pay (merchant)', 'Binance Pay (تاجر)')} />
                 <KeyTest method="binance_id" label={tx('Binance Pay ID (read-only key)', 'Binance Pay ID (مفتاح قراءة فقط)')} />
+                <KeyTest method="bybit_uid" label={tx('Bybit UID (read-only key)', 'Bybit UID (مفتاح قراءة فقط)')} />
                 <KeyTest method="nowpayments" label="NOWPayments" />
+                <KeyTest method="shamcash" label="GH-Cash (ShamCash)" />
               </div>
             </Card>
             <CustomGateways />

@@ -69,7 +69,7 @@ export async function flagFirstBigTopUp(app: AppCtx, s: AppSettings, d: DepositR
     `🟠 <b>First big top-up</b> — ${fmtUsd(d.amount_usd)} via ${escapeHtml(d.method)}\n` +
     `User: ${name}${user.username ? ` @${escapeHtml(user.username)}` : ''} <code>${user.id}</code> · joined ${age}h ago · topped up before: ${fmtUsd(user.total_deposited)}\n` +
     `Ref: <code>${escapeHtml(d.reference ?? '')}</code>` +
-    (['shamcash', 'binance_id'].includes(d.method) ? '\nCheck the money arrived before approving.' : ''));
+    (['shamcash', 'binance_id', 'bybit_uid'].includes(d.method) ? '\nCheck the money arrived before approving.' : ''));
 }
 
 /** One-line warnings for review screens (admin alert, admin bot, panel). */

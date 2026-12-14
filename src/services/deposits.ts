@@ -2,7 +2,7 @@ import type { AppCtx, Env } from '../env';
 import type { DepositMethod, DepositRow, Lang } from '../types';
 import type { CheckResult, CreateDepositInput, DepositInstructions } from '../payments/types';
 import { getSettings, type AppSettings } from '../lib/settings';
-import { marketAllowsMethod, userMarket } from '../lib/markets';
+import { marketAllowsMethod, moneyForUser, userMarket } from '../lib/markets';
 import { db, must, rpc } from '../lib/db';
 import { randomCode } from '../lib/crypto';
 import { fmtUsd, round2 } from '../lib/money';
@@ -11,6 +11,7 @@ import { getEmojiResolver, type EmojiResolver } from '../lib/emoji';
 import { escapeHtml, t } from '../lib/i18n';
 import { button, sendFileAcrossBots, sendMessage, sendPhoto, type InlineKeyboard } from '../lib/telegram';
 import { autoMethods, getGateway } from '../payments';
+import { checkWithRecords, fetchInternalDeposits } from '../payments/bybitUid';
 import { customConfig, customIdOf } from '../payments/custom';
 import { fetchPayTransactions, checkWithHistory } from '../payments/binanceId';
 import { GatewayError, fmtAmount, patchDeposit } from '../payments/util';
@@ -46,6 +47,7 @@ function feePercent(s: AppSettings, method: DepositMethod): number {
   switch (method) {
     case 'binance_pay': return s.payments.binance_pay.fee_percent;
     case 'binance_id': return s.payments.binance_id.fee_percent;
+    case 'bybit_uid': return s.payments.bybit_uid.fee_percent;
     case 'nowpayments': return s.payments.nowpayments.fee_percent;
     case 'shamcash': return s.payments.shamcash.fee_percent;
     default: {
@@ -163,9 +165,10 @@ export async function onDepositCredited(app: AppCtx, depositId: string): Promise
   const em = await getEmojiResolver(env, s);
   const home = (lang: Lang): InlineKeyboard => [[button({ text: t(s, lang, 'btn_home'), emoji: 'home', data: 'home' }, em)]];
 
+  const money = moneyForUser(s, user);
   await notifyUser(env, user.id, t(s, user.lang, 'pay_deposit_credited', {
-    amount: fmtUsd(d.credited_amount ?? d.amount_usd),
-    balance: fmtUsd(user.balance),
+    amount: money(d.credited_amount ?? d.amount_usd),
+    balance: money(user.balance),
   }, em), home(user.lang));
 
   // referral bonus message
@@ -175,7 +178,7 @@ export async function onDepositCredited(app: AppCtx, depositId: string): Promise
   ) as { user_id: number; amount: number } | null;
   if (bonus) {
     const ref = await getUser(env, bonus.user_id);
-    if (ref) await notifyUser(env, ref.id, t(s, ref.lang, 'pay_referral_bonus', { amount: fmtUsd(bonus.amount) }, em));
+    if (ref) await notifyUser(env, ref.id, t(s, ref.lang, 'pay_referral_bonus', { amount: moneyForUser(s, ref)(bonus.amount) }, em));
   }
 
   await notifyAdmins(env, 'deposit_paid',
@@ -190,7 +193,7 @@ export async function onDepositCredited(app: AppCtx, depositId: string): Promise
     if (res.ok) {
       await notifyUser(env, user.id, t(s, user.lang, 'pay_order_paid_after_deposit', { code: order.code }, em));
     } else if (res.code === 'INSUFFICIENT_BALANCE') {
-      await notifyUser(env, user.id, t(s, user.lang, 'pay_order_still_insufficient', { code: order.code, missing: fmtUsd(res.missing ?? 0) }, em), home(user.lang));
+      await notifyUser(env, user.id, t(s, user.lang, 'pay_order_still_insufficient', { code: order.code, missing: money(res.missing ?? 0) }, em), home(user.lang));
     } else if (res.code === 'ORDER_NOT_PENDING' || res.code === 'FIRST_ORDER_USED') {
       // FIRST_ORDER_USED cancelled the order: the deposit stays in the wallet
       if (order.status === 'cancelled' || res.code === 'FIRST_ORDER_USED') await notifyUser(env, user.id, t(s, user.lang, 'pay_order_not_pending', { code: order.code }, em), home(user.lang));
@@ -238,6 +241,10 @@ async function applyCheckResult(app: AppCtx, s: AppSettings, d: DepositRow, res:
 
 const REVIEW_TITLES: Record<string, string> = {
   partial: 'Partial payment',
+  short: 'Less than asked arrived',
+  other_amount: 'Another amount than asked (claimed by its number)',
+  before_request: 'Transfer made before this top-up was asked for',
+  unreadable: 'Paid, but the figures do not add up',
   mismatch: 'Payment does not match this deposit',
   unknown_amount: 'Paid, but the provider gave no amount',
 };
@@ -307,7 +314,19 @@ export async function pollPendingDeposits(app: AppCtx): Promise<void> {
     }
   }
 
-  for (const d of rows.filter((x) => x.method !== 'binance_id').slice(0, 5)) { // Free plan budget
+  // Bybit UID: one internal-deposit list shared by every open deposit
+  const byb = rows.filter((d) => d.method === 'bybit_uid');
+  if (byb.length && s.payments.bybit_uid.enabled && s.payments.bybit_uid.verify === 'auto') {
+    try {
+      const start = Math.min(...byb.map((d) => new Date(d.created_at).getTime())) - 5 * 60_000;
+      const recs = await fetchInternalDeposits(env, start);
+      for (const d of byb) await applyCheckResult(app, s, d, await checkWithRecords(env, s, d, recs));
+    } catch (e) {
+      if (!(e instanceof GatewayError && e.message === 'NOT_CONFIGURED')) console.error('bybit_uid poll failed', (e as Error).message);
+    }
+  }
+
+  for (const d of rows.filter((x) => x.method !== 'binance_id' && x.method !== 'bybit_uid').slice(0, 5)) { // Free plan budget
     await checkDeposit(app, d.id);
   }
 }
@@ -320,7 +339,7 @@ async function expireOne(app: AppCtx, s: AppSettings, d: DepositRow): Promise<vo
   const user = await getUser(env, d.user_id);
   if (user) {
     const em = await getEmojiResolver(env, s);
-    await notifyUser(env, user.id, t(s, user.lang, 'pay_deposit_expired', { reference: d.reference ?? '', amount: fmtUsd(d.amount_usd) }, em));
+    await notifyUser(env, user.id, t(s, user.lang, 'pay_deposit_expired', { reference: d.reference ?? '', amount: moneyForUser(s, user)(d.amount_usd) }, em));
   }
 }
 
@@ -363,7 +382,7 @@ export async function remindPendingDeposits(app: AppCtx): Promise<void> {
     const minutes = Math.max(1, Math.round((new Date(d.expires_at!).getTime() - Date.now()) / 60_000));
     const order = d.order_id ? await getOrder(env, d.order_id) : null;
     const html = t(s, user.lang, order ? 'pay_reminder_order' : 'pay_reminder', {
-      reference: d.reference ?? '', amount: fmtUsd(d.amount_usd), minutes, code: order?.code ?? '',
+      reference: d.reference ?? '', amount: moneyForUser(s, user)(d.amount_usd), minutes, code: order?.code ?? '',
     }, em);
     await notifyUser(env, user.id, html, reminderKeyboard(s, user.lang, d, em));
   }
@@ -380,7 +399,9 @@ export function reminderDue(d: Pick<DepositRow, 'created_at' | 'expires_at'>, no
 function reminderKeyboard(s: AppSettings, lang: Lang, d: DepositRow, em: EmojiResolver): InlineKeyboard {
   const kb: InlineKeyboard = [];
   if (d.pay_url) kb.push([button({ text: t(s, lang, 'btn_open_payment'), emoji: 'link', url: d.pay_url, style: 'primary' }, em)]);
-  const manual = d.method === 'shamcash' || (d.method === 'binance_id' && s.payments.binance_id.verify !== 'auto');
+  const manual = (d.method === 'shamcash' && !d.meta?.ghcash_invoice)
+    || (d.method === 'binance_id' && s.payments.binance_id.verify !== 'auto')
+    || (d.method === 'bybit_uid' && s.payments.bybit_uid.verify !== 'auto');
   if (manual) kb.push([button({ text: t(s, lang, 'btn_send_proof'), emoji: 'download', data: `dep:proof:${d.id}`, style: 'success' }, em)]);
   else kb.push([button({ text: t(s, lang, 'btn_check_payment'), emoji: 'confirm', data: `dep:check:${d.id}`, style: 'success' }, em)]);
   kb.push([button({ text: t(s, lang, 'btn_cancel_deposit'), emoji: 'cancel', data: `dep:x:${d.id}`, style: 'danger' }, em)]);
@@ -391,7 +412,7 @@ function reminderKeyboard(s: AppSettings, lang: Lang, d: DepositRow, em: EmojiRe
 // Manual review (ShamCash / unmatched Binance transfers)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const METHOD_LABELS: Record<string, string> = { binance_pay: 'Binance Pay', binance_id: 'Binance Pay ID', nowpayments: 'USDT (NOWPayments)', shamcash: 'ShamCash', admin: 'Admin' };
+const METHOD_LABELS: Record<string, string> = { binance_pay: 'Binance Pay', binance_id: 'Binance Pay ID', bybit_uid: 'Bybit UID', nowpayments: 'USDT (NOWPayments)', shamcash: 'ShamCash', admin: 'Admin' };
 
 function methodLabel(m: DepositMethod): string {
   const custom = customIdOf(m);
@@ -425,8 +446,12 @@ export async function attachProof(app: AppCtx, depositId: string, proof: { fileI
   // the same transaction id / picture used by another deposit → flagged, never auto-approved
   d = await markProof(env, d, { text: proof.text, fileUniqueId: proof.fileUniqueId });
 
-  // Binance Pay ID: a pasted Order ID may match automatically
-  if (d.method === 'binance_id' && proof.text && !d.meta?.duplicate_of && (await getSettings(env)).payments.binance_id.verify === 'auto') {
+  // Binance Pay ID: a pasted Order ID may match automatically; ShamCash via GH-Cash: a transaction number is claimed
+  const pre = await getSettings(env);
+  const autoProof = (d.method === 'binance_id' && pre.payments.binance_id.verify === 'auto')
+    || (d.method === 'bybit_uid' && pre.payments.bybit_uid.verify === 'auto')
+    || (d.method === 'shamcash' && !!d.meta?.ghcash_invoice);
+  if (autoProof && proof.text && !d.meta?.duplicate_of) {
     d = await checkDeposit(app, d.id);
     if (d.status === 'paid') return d;
   }
@@ -495,7 +520,7 @@ export async function rejectDeposit(app: AppCtx, depositId: string, adminId: str
     const em = await getEmojiResolver(env, s);
     await notifyUser(env, user.id, t(s, user.lang, 'pay_deposit_rejected', {
       reference: d.reference ?? '',
-      amount: fmtUsd(d.amount_usd),
+      amount: moneyForUser(s, user)(d.amount_usd),
       note: note ? `\n${note}` : '',
     }, em));
   }

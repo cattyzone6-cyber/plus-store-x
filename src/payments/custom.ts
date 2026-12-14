@@ -1,4 +1,5 @@
 import type { AppCtx, Env } from '../env';
+import { moneyForUser } from '../lib/markets';
 import type { AppSettings, CustomGatewayConfig } from '../lib/settings';
 import type { DepositMethod, DepositRow, Lang } from '../types';
 import type { CheckResult, DepositInstructions, PaymentGateway } from './types';
@@ -122,8 +123,8 @@ async function create(app: AppCtx, s: AppSettings, id: string, input: GatewayInp
   const name = methodName(s, lang, `c_${id}`);
   let html = t(s, lang, 'pay_custom_head', {
     name,
-    credit: fmtUsd(deposit.amount_usd),
-    fee_line: raw(Number(deposit.fee_usd) > 0 ? t(s, lang, 'pay_fee_line', { fee: fmtUsd(deposit.fee_usd) }, em) : ''),
+    credit: moneyForUser(s, input.user)(deposit.amount_usd),
+    fee_line: raw(Number(deposit.fee_usd) > 0 ? t(s, lang, 'pay_fee_line', { fee: moneyForUser(s, input.user)(deposit.fee_usd) }, em) : ''),
   }, em);
   if (payAmount != null) html += t(s, lang, 'pay_custom_send', { amount: fmtAmount(payAmount), currency: payCurrency }, em);
   if (address) html += t(s, lang, 'pay_custom_address', { address }, em);

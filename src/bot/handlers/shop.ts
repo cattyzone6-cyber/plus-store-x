@@ -1,4 +1,5 @@
 import type { BotContext } from '../context';
+import { money, moneyFmt } from '../context';
 import { answer, getAdmin, show, tr } from '../context';
 import { backHomeRow, btn, cb, chunkLines, discountPercent, homeRow, loc, priceHtml, priceText, truncate } from '../ui';
 import { activeGroups, orderPacks, getCategory, getGroupView, getProductView, listAllProducts, listCategories, listCategoryEntries, productCounts, UNCATEGORIZED, type GroupView, type ProductView } from '../../services/catalog';
@@ -73,9 +74,9 @@ export function productButtonText(ctx: BotContext, v: ProductView): string {
   const name = loc(v.product, 'name', ctx.st.user.lang);
   const p = v.pricing;
   if (p.unitPrice == null) return name;
-  if (p.soldOut) return truncate(`${name} | ${priceText(p.unitPrice)} | ${tr(ctx, 'sold_out_short')}`, 60);
+  if (p.soldOut) return truncate(`${name} | ${priceText(p.unitPrice, null, moneyFmt(ctx))} | ${tr(ctx, 'sold_out_short')}`, 60);
   const stock = p.available == null ? '∞' : String(p.available);
-  return truncate(`${name} | ${priceText(p.unitPrice, p.originalUnitPrice)} | ${stock}`, 60);
+  return truncate(`${name} | ${priceText(p.unitPrice, p.originalUnitPrice, moneyFmt(ctx))} | ${stock}`, 60);
 }
 
 export function productButton(ctx: BotContext, v: ProductView): InlineButton {
@@ -99,7 +100,7 @@ export function groupButtonText(ctx: BotContext, g: GroupView): string {
   const name = loc(g.group, 'name', ctx.st.user.lang);
   if (!g.inStock) return truncate(`${name} | ${tr(ctx, 'sold_out_short')}`, 60);
   // button labels are plain text: tr() escapes HTML, plain() turns it back
-  return truncate(plain(tr(ctx, 'group_button', { name, price: g.fromPrice != null ? priceText(g.fromPrice) : '—' })), 60);
+  return truncate(plain(tr(ctx, 'group_button', { name, price: g.fromPrice != null ? priceText(g.fromPrice, null, moneyFmt(ctx)) : '—' })), 60);
 }
 
 export function groupButton(ctx: BotContext, g: GroupView): InlineButton {
@@ -242,7 +243,7 @@ export function warrantyText(ctx: BotContext, days: number): string {
 export function priceLineHtml(ctx: BotContext, v: ProductView): string {
   const p = v.pricing;
   if (p.unitPrice == null) return '—';
-  let html = priceHtml(p.unitPrice, p.originalUnitPrice);
+  let html = priceHtml(p.unitPrice, p.originalUnitPrice, moneyFmt(ctx));
   const pct = discountPercent(p.unitPrice, p.originalUnitPrice);
   if (pct > 0) {
     const label = p.reseller ? tr(ctx, 'label_reseller') : p.userDiscountPercent > 0 ? tr(ctx, 'label_special') : tr(ctx, 'label_sale');
@@ -338,7 +339,7 @@ export async function showPriceList(ctx: BotContext): Promise<void> {
     tr(ctx, 'pricelist_line', {
       emoji: raw(productEmojiHtml(ctx, v.product)),
       name: loc(v.product, 'name', user.lang),
-      price: raw(priceHtml(v.pricing.unitPrice!, v.pricing.originalUnitPrice)),
+      price: raw(priceHtml(v.pricing.unitPrice!, v.pricing.originalUnitPrice, moneyFmt(ctx))),
       link: s.brand.bot_username || '',
     });
   // packs grouped under their product, in the admin's product order; ungrouped packs last
