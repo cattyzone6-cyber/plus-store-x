@@ -35,6 +35,8 @@ configRoutes.put('/settings/:section', async (c) => {
   const value = await body(c, z.record(z.string(), z.unknown()));
   // custom gateways are edited through /payments/custom only: a stale copy here never overwrites them
   if (section === 'payments') value.custom = (await getSettings(c.env, true)).payments.custom ?? [];
+  // markets are validated and saved through /markets only
+  if (section === 'markets') fail(400, 'Use the Markets page');
   if (section === 'system' && value.plan === 'paid' && !c.env.JOBS) {
     // allowed (bigger batches), but warn the UI that the queue binding is missing
   }

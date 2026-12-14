@@ -2,13 +2,14 @@ import type { AppCtx, Env } from '../env';
 import type { DepositMethod, DepositRow, Lang } from '../types';
 import type { CheckResult, CreateDepositInput, DepositInstructions } from '../payments/types';
 import { getSettings, type AppSettings } from '../lib/settings';
+import { marketAllowsMethod, userMarket } from '../lib/markets';
 import { db, must, rpc } from '../lib/db';
 import { randomCode } from '../lib/crypto';
 import { fmtUsd, round2 } from '../lib/money';
 import { enqueue } from '../lib/jobs';
 import { getEmojiResolver, type EmojiResolver } from '../lib/emoji';
 import { escapeHtml, t } from '../lib/i18n';
-import { button, sendMessage, sendPhoto, type InlineKeyboard } from '../lib/telegram';
+import { button, sendFileAcrossBots, sendMessage, sendPhoto, type InlineKeyboard } from '../lib/telegram';
 import { autoMethods, getGateway } from '../payments';
 import { customConfig, customIdOf } from '../payments/custom';
 import { fetchPayTransactions, checkWithHistory } from '../payments/binanceId';
@@ -68,6 +69,9 @@ export async function createDeposit(app: AppCtx, method: DepositMethod, input: C
   const s = await getSettings(env);
   const gw = getGateway(method);
   if (!gw.isEnabled(s)) throw new DepositError('METHOD_DISABLED');
+  // each market allows its own methods (e.g. ShamCash only in Syria): enforced here, not only in the menus
+  const market = userMarket(s, input.user);
+  if (!marketAllowsMethod(market, method)) throw new DepositError('METHOD_DISABLED');
 
   const amount = round2(input.amountUsd);
   const min = gw.minAmount(s);
@@ -84,6 +88,7 @@ export async function createDeposit(app: AppCtx, method: DepositMethod, input: C
       status: 'pending',
       reference: `D${randomCode(9)}`,
       order_id: input.orderId ?? null,
+      market: market.slug,
       expires_at: new Date(Date.now() + s.payments.deposit_expire_minutes * 60_000).toISOString(),
     }).select('*').single(),
     'deposit insert',
@@ -442,7 +447,7 @@ export async function attachProof(app: AppCtx, depositId: string, proof: { fileI
     const kb = reviewKeyboard(d.id);
     for (const chat of await adminTargets(env, s)) {
       try {
-        if (d.proof_file_id) await sendPhoto(env, chat, d.proof_file_id, caption, { keyboard: kb });
+        if (d.proof_file_id) await sendFileAcrossBots(env, chat, d.proof_file_id, { userId: d.user_id }, caption, { keyboard: kb });
         else await sendMessage(env, chat, caption, { keyboard: kb });
       } catch (e) {
         // proof may be a document rather than a photo: fall back to text

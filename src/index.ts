@@ -58,6 +58,8 @@ app.post('/__internal/:kind/:name?', async (c) => {
 
 // Telegram updates
 app.post('/webhook/telegram', (c) => handleTelegramWebhook(c));
+// a market's own bot (docs/MARKETS.md), e.g. /webhook/telegram/sy
+app.post('/webhook/telegram/:market{[a-z0-9][a-z0-9-]{0,19}}', (c) => handleTelegramWebhook(c, c.req.param('market')));
 
 // Payment gateway callbacks (NOWPayments IPN, Binance Pay)
 app.route('/webhook', paymentWebhooks);

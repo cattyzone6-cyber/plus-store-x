@@ -266,6 +266,32 @@ export interface AppSettings {
   };
   /** text overrides: key → { en, ar } (see src/lib/i18n) */
   texts: Record<string, { en?: string; ar?: string }>;
+  /** regions with their own bot, prices and payment methods (docs/MARKETS.md) */
+  markets: {
+    /** off = one store as before (everyone in 'global') */
+    enabled: boolean;
+    list: MarketConfig[];
+  };
+}
+
+export interface MarketConfig {
+  /** 'global' is the default market (main bot); others e.g. 'sy' */
+  slug: string;
+  name_en: string;
+  name_ar: string;
+  /** @username of this market's bot, without @ (links that send customers to their own bot) */
+  bot_username: string;
+  /** website hostnames that open this market, e.g. ['sy.plustorex.store'] */
+  hosts: string[];
+  /** added on top of the normal (global) price */
+  markup_percent: number;
+  markup_fixed: number;
+  /** deposit methods allowed here (e.g. 'shamcash', 'binance_id', 'c_<id>'); empty = every enabled method */
+  payment_methods: string[];
+  /** language for new customers of this market ('' = the bot default) */
+  default_lang: Lang | '';
+  /** off = new customers cannot join this market (existing ones keep it) */
+  active: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -452,6 +478,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     tag_options: ['VIP', 'reseller', 'suspicious', 'wholesale'],
   },
   texts: {},
+  markets: {
+    enabled: false,
+    list: [
+      { slug: 'global', name_en: 'Global', name_ar: 'عالمي', bot_username: '', hosts: [], markup_percent: 0, markup_fixed: 0, payment_methods: [], default_lang: '', active: true },
+    ],
+  },
 };
 
 export type SettingsKey = keyof AppSettings;
@@ -475,6 +507,11 @@ export function deepMerge<T>(base: T, over: unknown): T {
 
 // Per-isolate cache. Admin writes call invalidateSettings(); other isolates refresh within TTL.
 let cached: { at: number; value: AppSettings } | null = null;
+
+/** Settings already loaded in this isolate (no I/O), or null. */
+export function peekSettings(): AppSettings | null {
+  return cached && Date.now() - cached.at < TTL_MS ? cached.value : null;
+}
 const TTL_MS = 300_000;
 
 export async function getSettings(env: Env, fresh = false): Promise<AppSettings> {
@@ -514,7 +551,7 @@ export const SECRET_KEYS = [
 ] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 /** per custom gateway (id = CustomGatewayConfig.id) */
-export type CustomSecretKey = `custom:${string}:token` | `custom:${string}:webhook_secret`;
+export type CustomSecretKey = `custom:${string}:token` | `custom:${string}:webhook_secret` | `market:${string}:bot_token`;
 
 export function customSecretKey(id: string, which: 'token' | 'webhook_secret'): CustomSecretKey {
   if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(id)) throw new Error('Invalid gateway id');

@@ -15,6 +15,7 @@ import { profitRoutes } from './profit';
 import { salesRoutes } from './sales';
 import { ownerRoutes } from './owner';
 import { customApiRoutes } from './customApi';
+import { marketRoutes } from './markets';
 
 export const adminApi = new Hono<AdminEnv>();
 
@@ -63,3 +64,4 @@ adminApi.route('/', orderRoutes);
 adminApi.route('/', userRoutes);
 adminApi.route('/', marketingRoutes);
 adminApi.route('/', configRoutes);
+adminApi.route('/', marketRoutes);

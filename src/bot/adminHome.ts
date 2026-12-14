@@ -5,7 +5,7 @@ import { db, must, rpc } from '../lib/db';
 import { escapeHtml } from '../lib/i18n';
 import { fmtUsd } from '../lib/money';
 import { baseUrl, saveSettingsSection } from '../lib/settings';
-import type { InlineButton, InlineKeyboard } from '../lib/telegram';
+import { sendFileAcrossBots, type InlineButton, type InlineKeyboard } from '../lib/telegram';
 import { enqueue } from '../lib/jobs';
 import { audit, notifyUser } from '../services/notify';
 import { acceptPendingCost } from '../services/price-guards';
@@ -364,16 +364,14 @@ export async function onAdminNav(ctx: BotContext, data: string): Promise<void> {
     case 'stk': case 'tg': case 'tgt': case 'tgc': case 'nt': return onAdminToolsNav(ctx, data);
 
     case 'pf': case 'ta': {
-      const fileId = a === 'pf'
-        ? (must(await db(env).from('deposits').select('proof_file_id').eq('id', id).maybeSingle(), 'proof') as { proof_file_id: string | null } | null)?.proof_file_id
-        : (must(await db(env).from('tickets').select('attachment_id').eq('id', Number(id)).maybeSingle(), 'attachment') as { attachment_id: string | null } | null)?.attachment_id;
-      if (!fileId) return void (await answer(ctx, L(ctx, 'No file', 'لا يوجد ملف'), true));
+      const row = a === 'pf'
+        ? (must(await db(env).from('deposits').select('proof_file_id,user_id').eq('id', id).maybeSingle(), 'proof') as { proof_file_id: string | null; user_id: number } | null)
+        : (must(await db(env).from('tickets').select('attachment_id,user_id').eq('id', Number(id)).maybeSingle(), 'attachment') as { attachment_id: string | null; user_id: number } | null);
+      const fileId = row ? ('proof_file_id' in row ? row.proof_file_id : row.attachment_id) : null;
+      if (!row || !fileId || !ctx.chat) return void (await answer(ctx, L(ctx, 'No file', 'لا يوجد ملف'), true));
       await answer(ctx);
-      try {
-        await ctx.replyWithPhoto(fileId);
-      } catch {
-        await ctx.replyWithDocument(fileId);
-      }
+      // the file id belongs to the customer's market bot; this chat may be another bot's
+      await sendFileAcrossBots(env, ctx.chat.id, fileId, { userId: row.user_id });
       return;
     }
 

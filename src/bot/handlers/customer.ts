@@ -2,7 +2,7 @@ import type { BotContext } from '../context';
 import { answer, getAdmin, setState, show, tr } from '../context';
 import { backHomeRow, btn, cb, homeRow, truncate } from '../ui';
 import { escapeHtml, t } from '../../lib/i18n';
-import { sendMessage, sendPhoto, type InlineButton, type InlineKeyboard } from '../../lib/telegram';
+import { sendFileAcrossBots, sendMessage, type InlineButton, type InlineKeyboard } from '../../lib/telegram';
 import { audit } from '../../services/notify';
 import { forwardToAdmins, logSupportMessage, unansweredChats } from '../../services/customer';
 import { getUser, setUserState } from '../../services/users';
@@ -125,7 +125,8 @@ export async function onAdminChatReply(ctx: BotContext, data: Record<string, unk
     return true;
   }
   try {
-    if (fileId) await sendPhoto(env, u.id, fileId, text ? t(s, u.lang, 'chat_reply', { text }, ctx.st.em) : t(s, u.lang, 'chat_reply_photo', {}, ctx.st.em));
+    // the photo was received by this bot; the customer may use another market's bot
+    if (fileId) await sendFileAcrossBots(env, u.id, fileId, { token: env.TELEGRAM_BOT_TOKEN }, text ? t(s, u.lang, 'chat_reply', { text }, ctx.st.em) : t(s, u.lang, 'chat_reply_photo', {}, ctx.st.em));
     else await sendMessage(env, u.id, t(s, u.lang, 'chat_reply', { text }, ctx.st.em), {
       keyboard: [[{ text: t(s, u.lang, 'btn_chat_support'), callback_data: 'sup:c', style: 'success' } as InlineButton]],
     });

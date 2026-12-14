@@ -1,4 +1,5 @@
-import type { AppSettings } from '../lib/settings';
+import type { AppSettings, MarketConfig } from '../lib/settings';
+import { marketAllowsMethod } from '../lib/markets';
 import type { DepositMethod } from '../types';
 import type { PaymentGateway } from './types';
 import { binancePay } from './binancePay';
@@ -18,9 +19,10 @@ export function getGateway(method: DepositMethod): PaymentGateway {
   return g;
 }
 
-export function enabledGateways(s: AppSettings): PaymentGateway[] {
+/** Enabled gateways, limited to the methods of a market when given (docs/MARKETS.md). */
+export function enabledGateways(s: AppSettings, market?: MarketConfig | null): PaymentGateway[] {
   const custom = (s.payments.custom ?? []).map((c) => customGateway(c.id));
-  return [...GATEWAYS, ...custom].filter((g) => g.isEnabled(s));
+  return [...GATEWAYS, ...custom].filter((g) => g.isEnabled(s) && (!market || marketAllowsMethod(market, g.method)));
 }
 
 /** Built-in methods confirmed automatically (polled by the cron). */

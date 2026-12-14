@@ -26,6 +26,7 @@ Supabase project. Branding, texts, payments, providers and features are all conf
 - **Daily operations.** Local stock upload, manual-order queue, orders, refunds, tickets, deposits review, users and balances.
 - **Content and messaging.** Broadcasts, bot text editor (EN/AR), emoji library, landing page editor.
 - **Notifications** to an admin Telegram group: orders, failures, deposits, low stock, low provider balance, catalog changes.
+- **Markets (optional).** Sell to several regions from one store, each with its own bot, prices and payment methods (e.g. Global and Syria). See [docs/MARKETS.md](docs/MARKETS.md).
 - **Access.** Roles (`owner`, `support`) and an audit log.
 
 ## Architecture

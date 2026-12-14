@@ -1,6 +1,7 @@
 import type { AppCtx, Env } from '../env';
 import type { OrderRow, ProductRow, PromoCodeRow, UserRow } from '../types';
 import { getSettings, type AppSettings } from '../lib/settings';
+import { userMarket } from '../lib/markets';
 import { db, dbErrorCode, must, rpc } from '../lib/db';
 import { round2, round4 } from '../lib/money';
 import { enqueue } from '../lib/jobs';
@@ -137,6 +138,7 @@ export async function createOrder(app: AppCtx, input: CreateOrderInput): Promise
     warranty_days: product.warranty_days,
     idempotency_key: input.idempotencyKey ?? null,
     channel: input.channel ?? 'bot',
+    market: userMarket(s, input.user).slug,
     code: `${s.brand.order_prefix || 'PSX'}-${crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`,
   };
   return must(await db(env).from('orders').insert(row).select('*').single(), 'order insert') as OrderRow;

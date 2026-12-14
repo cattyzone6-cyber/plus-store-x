@@ -1,0 +1,160 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// settings + db are mocked so the bot-token routing can be tested without a database
+const state = vi.hoisted(() => ({ settings: null as unknown, userMarket: 'global', secrets: {} as Record<string, string> }));
+vi.mock('../src/lib/settings', async (orig) => {
+  const real = await orig<typeof import('../src/lib/settings')>();
+  return {
+    ...real,
+    getSettings: vi.fn(async () => state.settings ?? real.DEFAULT_SETTINGS),
+    peekSettings: vi.fn(() => null),
+    getSecret: vi.fn(async (_env: unknown, key: string) => state.secrets[key] ?? null),
+  };
+});
+vi.mock('../src/lib/db', async (orig) => {
+  const real = await orig<typeof import('../src/lib/db')>();
+  const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: { market: state.userMarket }, error: null }) };
+  return { ...real, db: () => ({ from: () => chain }) };
+});
+
+import { DEFAULT_SETTINGS, type AppSettings, type MarketConfig } from '../src/lib/settings';
+import {
+  applyMarketPrice, getMarket, marketAllowsMethod, marketEnv, marketForHost, marketList, marketWebhookSecret, multiMarket, userMarket,
+} from '../src/lib/markets';
+import { applyRounding } from '../src/lib/money';
+import { buildOption, priceProduct } from '../src/services/pricing';
+import { enabledGateways } from '../src/payments';
+import { botTokenFor, rememberUserMarket } from '../src/lib/telegram';
+import type { Env } from '../src/env';
+import type { ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow } from '../src/types';
+
+const SY: MarketConfig = {
+  slug: 'sy', name_en: 'Syria', name_ar: 'سوريا', bot_username: 'plus_sy_bot', hosts: ['sy.plustorex.store'],
+  markup_percent: 15, markup_fixed: 0, payment_methods: ['shamcash', 'binance_id'], default_lang: 'ar', active: true,
+};
+const GLOBAL = { ...DEFAULT_SETTINGS.markets.list[0], hosts: ['plustorex.store'], payment_methods: ['binance_id', 'nowpayments'] };
+
+function settings(enabled = true): AppSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    markets: { enabled, list: [GLOBAL, SY] },
+    payments: {
+      ...DEFAULT_SETTINGS.payments,
+      shamcash: { ...DEFAULT_SETTINGS.payments.shamcash, enabled: true, account_number: '123', syp_per_usd: 157 },
+      binance_id: { ...DEFAULT_SETTINGS.payments.binance_id, enabled: true, pay_id: '42' },
+      nowpayments: { ...DEFAULT_SETTINGS.payments.nowpayments, enabled: true },
+    },
+  } as AppSettings;
+}
+
+const env = { TELEGRAM_BOT_TOKEN: 'MAIN', TELEGRAM_WEBHOOK_SECRET: 'whsec', SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' } as unknown as Env;
+
+afterEach(() => {
+  state.settings = null;
+  state.userMarket = 'global';
+  state.secrets = {};
+});
+
+describe('market config', () => {
+  it('is one global market when off', () => {
+    const s = settings(false);
+    expect(marketList(s).map((m) => m.slug)).toEqual(['global']);
+    expect(multiMarket(s)).toBe(false);
+    expect(userMarket(s, { market: 'sy' }).slug).toBe('global');
+  });
+
+  it('resolves markets, hosts and payment methods when on', () => {
+    const s = settings();
+    expect(marketList(s).map((m) => m.slug)).toEqual(['global', 'sy']);
+    expect(getMarket(s, 'sy').name_en).toBe('Syria');
+    expect(getMarket(s, 'nope').slug).toBe('global');
+    expect(marketForHost(s, 'SY.plustorex.store:443').slug).toBe('sy');
+    expect(marketForHost(s, 'plustorex.store').slug).toBe('global');
+    expect(marketForHost(s, 'unknown.example').slug).toBe('global');
+    expect(marketAllowsMethod(SY, 'shamcash')).toBe(true);
+    expect(marketAllowsMethod(GLOBAL, 'shamcash')).toBe(false);
+    expect(marketAllowsMethod({ ...SY, payment_methods: [] }, 'anything')).toBe(true);
+  });
+
+  it('shows only the market\'s payment methods', () => {
+    const s = settings();
+    expect(enabledGateways(s, SY).map((g) => g.method)).toEqual(['binance_id', 'shamcash']);
+    expect(enabledGateways(s, getMarket(s, 'global')).map((g) => g.method)).toEqual(['binance_id', 'nowpayments']);
+    expect(enabledGateways(s).length).toBe(3);
+  });
+
+  it('derives a separate webhook secret per market bot', async () => {
+    expect(await marketWebhookSecret(env, 'global')).toBe('whsec');
+    const sy = await marketWebhookSecret(env, 'sy');
+    expect(sy).toMatch(/^[0-9a-f]{64}$/);
+    expect(sy).toBe(await marketWebhookSecret(env, 'sy'));
+    expect(sy).not.toBe(await marketWebhookSecret(env, 'eg'));
+  });
+});
+
+describe('market prices', () => {
+  const s = settings();
+  const product = {
+    id: 'prod', pricing_mode: 'markup', markup_percent: null, markup_fixed: null, manual_price: null, base_cost: null,
+    compare_at_price: null, sale_percent: 0, routing: 'priority', fulfillment: 'auto', qty_discounts: [], is_active: true, market_prices: {},
+  } as unknown as ProductRow;
+  const prov = { id: 'pv', enabled: true, rate_limited_until: null } as unknown as ProviderRow;
+  const pp = { id: 'a', provider_id: 'pv', cost: 10, stock: 5, is_available: true, is_removed: false, requirements: {} } as unknown as ProviderProductRow;
+  const src = { id: 'a', product_id: 'prod', kind: 'provider', provider_product_id: 'a', priority: 0, is_enabled: true } as ProductSourceRow;
+  const opts = (p: ProductRow) => [buildOption(src, pp, prov, 0, p)];
+
+  it('global is the normal price, Syria adds its markup', () => {
+    const global = priceProduct(product, opts(product), s, null, { market: getMarket(s, 'global') });
+    const sy = priceProduct(product, opts(product), s, null, { market: SY });
+    expect(global.unitPrice).toBe(12);
+    expect(sy.unitPrice).toBe(applyRounding(13.8, s.pricing.rounding));
+    expect(sy.unitPrice!).toBeGreaterThan(global.unitPrice!);
+  });
+
+  it('a set market price wins, but never below cost + minimum margin', () => {
+    const set = { ...product, market_prices: { sy: { price: 14.5 } } } as ProductRow;
+    expect(priceProduct(set, opts(set), s, null, { market: SY }).unitPrice).toBe(14.5);
+    expect(priceProduct(set, opts(set), s, null, { market: getMarket(s, 'global') }).unitPrice).toBe(12);
+    const low = { ...product, market_prices: { sy: { price: 1 } } } as ProductRow;
+    expect(priceProduct(low, opts(low), s, null, { market: SY }).unitPrice).toBe(10.5); // cost 10 + 5% minimum margin
+  });
+
+  it('a product hidden in a market is not sold there', () => {
+    const hidden = { ...product, market_prices: { sy: { hidden: true } } } as ProductRow;
+    const sy = priceProduct(hidden, opts(hidden), s, null, { market: SY });
+    expect(sy.hiddenInMarket).toBe(true);
+    expect(sy.soldOut).toBe(true);
+    expect(priceProduct(hidden, opts(hidden), s, null, { market: getMarket(s, 'global') }).soldOut).toBe(false);
+  });
+
+  it('applyMarketPrice keeps the base without a market or markup', () => {
+    expect(applyMarketPrice(12, product, null, s)).toBe(12);
+    expect(applyMarketPrice(12, product, { ...SY, markup_percent: 0 }, s)).toBe(12);
+    expect(applyMarketPrice(null, product, SY, s)).toBeNull();
+  });
+});
+
+describe('bot routing', () => {
+  it('answers the customer of an update through the bot that received it', async () => {
+    const syEnv = marketEnv(env, 'sy', 'SYTOKEN', 777);
+    expect(await botTokenFor(syEnv, 777)).toBe('SYTOKEN');
+    expect(await botTokenFor(syEnv, -100123)).toBe('MAIN'); // groups: the main bot
+  });
+
+  it('reaches other customers through their own market bot', async () => {
+    state.settings = settings();
+    state.secrets['market:sy:bot_token'] = 'SYTOKEN';
+    state.userMarket = 'sy';
+    expect(await botTokenFor(env, 5001)).toBe('SYTOKEN');
+    rememberUserMarket(5002, 'global');
+    expect(await botTokenFor(env, 5002)).toBe('MAIN');
+    // from inside the Syria bot, a global admin is still reached through the main bot
+    expect(await botTokenFor(marketEnv(env, 'sy', 'SYTOKEN', 777), 5002)).toBe('MAIN');
+  });
+
+  it('uses the main bot when markets are off', async () => {
+    state.settings = settings(false);
+    state.userMarket = 'sy';
+    expect(await botTokenFor(env, 6001)).toBe('MAIN');
+  });
+});

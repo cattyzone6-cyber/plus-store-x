@@ -8,6 +8,7 @@ import { attachProof, cancelDeposit, checkDeposit, createDeposit, getDeposit, li
 import type { DepositInstructions } from '../../payments/types';
 import { getUser } from '../../services/users';
 import { fmtUsd, round2 } from '../../lib/money';
+import { userMarket } from '../../lib/markets';
 import { raw } from '../../lib/i18n';
 import { button, grid, type InlineKeyboard } from '../../lib/telegram';
 import type { DepositMethod, DepositRow } from '../../types';
@@ -34,7 +35,7 @@ export async function showDepositMenu(ctx: BotContext): Promise<void> {
 }
 
 export async function showMethods(ctx: BotContext): Promise<void> {
-  const gws = enabledGateways(ctx.st.s);
+  const gws = enabledGateways(ctx.st.s, userMarket(ctx.st.s, ctx.st.user));
   if (!gws.length) {
     await show(ctx, tr(ctx, 'deposit_no_methods'), [backHomeRow(ctx, 'dep')]);
     return;

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, LayoutGrid, TrendingUp, Server, FolderTree, Package, ShoppingCart, Hand, Wallet, Users, LifeBuoy, TicketPercent, Gift,
-  PartyPopper, Sparkles, Megaphone, Smile, Settings, ShieldCheck, Cpu, Menu, X, LogOut, Languages, ExternalLink, UserCog, Star, Flame,
+  PartyPopper, Sparkles, Megaphone, Smile, Settings, ShieldCheck, Cpu, Menu, X, LogOut, Languages, ExternalLink, UserCog, Star, Flame, Globe2,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useT, type UiKey } from '../lib/i18n';
@@ -51,6 +51,7 @@ export function Layout() {
     { title: 'settings', items: [
       { to: '/emojis', key: 'emojis', icon: <Smile className="h-4 w-4" /> },
       { to: '/settings', key: 'settings', icon: <Settings className="h-4 w-4" />, owner: true },
+      { to: '/markets', label: ['Markets', 'الأسواق'], icon: <Globe2 className="h-4 w-4" />, owner: true },
       { to: '/admins', key: 'admins', icon: <ShieldCheck className="h-4 w-4" />, owner: true },
       { to: '/system', key: 'system', icon: <Cpu className="h-4 w-4" />, owner: true },
       { to: '/account', label: ['My account', 'حسابي'], icon: <UserCog className="h-4 w-4" /> },

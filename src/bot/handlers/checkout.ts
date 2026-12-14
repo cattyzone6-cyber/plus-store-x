@@ -12,6 +12,7 @@ import { createDeposit, DepositError, depositErrorText } from '../../services/de
 import { TicketError } from '../../services/tickets';
 import { trackProductEvent } from '../../services/insights';
 import { fmtUsd, round2 } from '../../lib/money';
+import { userMarket } from '../../lib/markets';
 import { escapeHtml, raw } from '../../lib/i18n';
 import { button, type InlineButton, type InlineKeyboard } from '../../lib/telegram';
 import { COIN_LABELS, enabledCoins } from '../../payments/nowpayments';
@@ -222,7 +223,7 @@ export async function showCheckout(ctx: BotContext, order: OrderRow): Promise<vo
   if (missing <= 0) {
     kb.push([btn(ctx, 'btn_pay_wallet', cb('buy', order.id), 'wallet', 'success', { amount: fmtUsd(order.total) })]);
   } else {
-    const gws = enabledGateways(s);
+    const gws = enabledGateways(s, userMarket(s, ctx.st.user));
     if (gws.length) {
       kb.push([button({ text: tr(ctx, 'btn_add_to_wallet', { amount: fmtUsd(missing) }), emoji: 'deposit', data: cb('dep', 'o', order.id), style: 'primary' }, em)]);
       for (const g of gws) kb.push([methodButton(ctx, 'pay_with', g.method, cb('pay', order.id, g.method))]);
@@ -284,7 +285,7 @@ export async function payWithGateway(ctx: BotContext, orderId: number, method: D
 
   if (!method) {
     // list methods for this order
-    const kb: InlineKeyboard = enabledGateways(s).map((g) => [methodButton(ctx, 'pay_with', g.method, cb('pay', order.id, g.method))]);
+    const kb: InlineKeyboard = enabledGateways(s, userMarket(s, ctx.st.user)).map((g) => [methodButton(ctx, 'pay_with', g.method, cb('pay', order.id, g.method))]);
     kb.push([btn(ctx, 'btn_back', cb('ck', order.id), 'back', s.bot.nav_style)]);
     await show(ctx, tr(ctx, 'deposit_choose_method_order', { amount: fmtUsd(missing), code: order.code }), kb);
     return;

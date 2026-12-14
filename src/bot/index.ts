@@ -3,7 +3,7 @@ import type { Update } from 'grammy/types';
 import type { Context as HonoContext } from 'hono';
 import type { AppCtx, Env } from '../env';
 import type { BotContext } from './context';
-import { answer, getAdmin, plain, setState, tr } from './context';
+import { answer, getAdmin, lang, plain, setState, tr } from './context';
 import { attachReferral, isDeepLink, onCallback, onCommand, onMessage, showForceJoin, showLanguagePicker } from './router';
 import { checkForceJoin } from './forceJoin';
 import { getSettings } from '../lib/settings';
@@ -14,22 +14,33 @@ import { getOrCreateUser, markBlocked } from '../services/users';
 import { adminByTelegramId, notifyAdminsLater } from '../services/notify';
 import { floodLimiter, floodReply } from './flood';
 import { onInlineQuery } from './handlers/search';
+import { button } from '../lib/telegram';
+import { DEFAULT_MARKET, getMarket, marketBotLink, marketBotToken, marketEnv, marketList, marketWebhookSecret, multiMarket } from '../lib/markets';
 
 // Per-request data keyed by the update object (isolates serve requests concurrently,
 // so nothing request-specific may live in module scope).
-const requests = new WeakMap<object, AppCtx>();
+interface UpdateCtx {
+  app: AppCtx;
+  /** market of the bot that received the update (docs/MARKETS.md) */
+  market: string;
+  token: string;
+}
+const requests = new WeakMap<object, UpdateCtx>();
 
-let cached: { token: string; bot: Promise<Bot<BotContext>> } | null = null;
+/** One grammY instance per bot token (main bot + one per market). */
+const bots = new Map<string, Promise<Bot<BotContext>>>();
 
-function getBot(env: Env): Promise<Bot<BotContext>> {
-  if (cached?.token === env.TELEGRAM_BOT_TOKEN) return cached.bot;
-  const bot = new Bot<BotContext>(env.TELEGRAM_BOT_TOKEN);
+function getBot(token: string): Promise<Bot<BotContext>> {
+  const hit = bots.get(token);
+  if (hit) return hit;
+  const bot = new Bot<BotContext>(token);
   install(bot);
   const ready = bot.init().then(() => bot);
   ready.catch(() => {
-    cached = null; // retry getMe on the next update
+    bots.delete(token); // retry getMe on the next update
   });
-  cached = { token: env.TELEGRAM_BOT_TOKEN, bot: ready };
+  if (bots.size > 8) bots.clear(); // old tokens after a change
+  bots.set(token, ready);
   return ready;
 }
 
@@ -38,8 +49,14 @@ const GROUP_COMMANDS = /^\/(myid|admin)(@\w+)?\b/;
 function install(bot: Bot<BotContext>): void {
   // 1) context: settings, emoji library, user
   bot.use(async (ctx, next) => {
-    const app = requests.get(ctx.update);
-    if (!app || !ctx.from || ctx.from.is_bot) return;
+    const req = requests.get(ctx.update);
+    if (!req || !ctx.from || ctx.from.is_bot) return;
+    const s0 = await getSettings(req.app.env);
+    // with several markets, sends to this update's customer go through the bot that received it
+    // (markets.ts marketEnv); anyone else is reached through their own market's bot
+    const app: AppCtx = multiMarket(s0) || req.market !== DEFAULT_MARKET
+      ? { ...req.app, env: marketEnv(req.app.env, req.market, req.token, ctx.from.id) }
+      : req.app;
     const { env } = app;
 
     // inline mode (@bot query): answered without creating a user or running the gates
@@ -65,13 +82,14 @@ function install(bot: Bot<BotContext>): void {
       if (!ok) return;
     }
 
-    const s = await getSettings(env);
+    const s = s0;
+    const market = getMarket(s, req.market);
     // flood control: over the limit, drop the update (admins exempt; looked up only then)
     const flood = floodLimiter.check(ctx.from.id, s.bot.flood_limit);
     if (flood !== 'ok' && !(await adminByTelegramId(env, ctx.from.id).catch(() => null))) return floodReply(ctx, flood, s);
     const em = await getEmojiResolver(env, s);
-    const { user, isNew } = await getOrCreateUser(env, ctx.from, s.bot.default_lang);
-    ctx.st = { app, env, s, em, user, isNewUser: isNew, answered: false };
+    const { user, isNew } = await getOrCreateUser(env, ctx.from, market.default_lang || s.bot.default_lang, market.slug);
+    ctx.st = { app, env, s, em, user, market, isNewUser: isNew, answered: false };
 
     if (isNew && s.notifications.events.new_user) {
       const name = escapeHtml([ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '));
@@ -104,6 +122,22 @@ function install(bot: Bot<BotContext>): void {
     if (user.is_banned) {
       if (ctx.callbackQuery) return answer(ctx, plain(tr(ctx, 'banned')), true);
       return void (await ctx.reply(tr(ctx, 'banned'), { parse_mode: 'HTML' }));
+    }
+
+    // markets: a customer shops only in the bot of their own market; admins use every bot
+    const home = user.market || DEFAULT_MARKET;
+    if (home !== ctx.st.market.slug && multiMarket(s) && !(await getAdmin(ctx))) {
+      const theirs = getMarket(s, home);
+      const name = lang(ctx) === 'ar' ? theirs.name_ar || theirs.name_en : theirs.name_en;
+      const link = marketBotLink(theirs);
+      if (ctx.callbackQuery) await answer(ctx);
+      return void (await ctx.reply(tr(ctx, link ? 'market_other_bot' : 'market_other_bot_nolink', { market: name }), {
+        parse_mode: 'HTML',
+        reply_markup: link ? ({ inline_keyboard: [[button({ text: tr(ctx, 'btn_market_open_bot', { market: name }), url: link, style: 'primary' }, ctx.st.em)]] } as never) : undefined,
+      }));
+    }
+    if (ctx.st.isNewUser && !ctx.st.market.active && !(await getAdmin(ctx))) {
+      return void (await ctx.reply(tr(ctx, 'market_closed'), { parse_mode: 'HTML' }));
     }
 
     if (s.bot.maintenance_mode && !(await getAdmin(ctx))) {
@@ -144,11 +178,19 @@ function install(bot: Bot<BotContext>): void {
   });
 }
 
-/** POST /webhook/telegram */
-export async function handleTelegramWebhook(c: HonoContext<{ Bindings: Env }>): Promise<Response> {
+/** POST /webhook/telegram (main bot) and /webhook/telegram/:market (a market's own bot). */
+export async function handleTelegramWebhook(c: HonoContext<{ Bindings: Env }>, marketSlug = DEFAULT_MARKET): Promise<Response> {
   const env = c.env;
+  if (!env.TELEGRAM_WEBHOOK_SECRET) return c.text('unauthorized', 401);
+  let token = env.TELEGRAM_BOT_TOKEN;
+  if (marketSlug !== DEFAULT_MARKET) {
+    const s = await getSettings(env);
+    if (!marketList(s).some((m) => m.slug === marketSlug)) return c.text('Not found', 404);
+    token = (await marketBotToken(env, marketSlug)) ?? '';
+    if (!token) return c.text('Not found', 404);
+  }
   const secret = c.req.header('X-Telegram-Bot-Api-Secret-Token') ?? '';
-  if (!env.TELEGRAM_WEBHOOK_SECRET || !safeEqual(secret, env.TELEGRAM_WEBHOOK_SECRET)) return c.text('unauthorized', 401);
+  if (!safeEqual(secret, await marketWebhookSecret(env, marketSlug))) return c.text('unauthorized', 401);
 
   let update: Update;
   try {
@@ -167,8 +209,8 @@ export async function handleTelegramWebhook(c: HonoContext<{ Bindings: Env }>): 
   const app: AppCtx = { env, waitUntil };
 
   try {
-    const bot = await getBot(env);
-    requests.set(update, app);
+    const bot = await getBot(token);
+    requests.set(update, { app, market: marketSlug, token });
     await bot.handleUpdate(update);
   } catch (e) {
     // never make Telegram retry an update that crashed: log and acknowledge
