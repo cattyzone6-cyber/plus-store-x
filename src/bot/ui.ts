@@ -80,15 +80,15 @@ export function btn(ctx: BotContext, key: string, data: string, emoji?: string, 
 }
 
 /** "<s>$13.50</s> <b>$12.83</b>" when discounted, "<b>$12.83</b>" otherwise. */
-export function priceHtml(price: number, original?: number | null): string {
-  if (original != null && original - price > 0.004) return `<s>${fmtUsd(original)}</s> <b>${fmtUsd(price)}</b>`;
-  return `<b>${fmtUsd(price)}</b>`;
+export function priceHtml(price: number, original?: number | null, fmt: (n: number) => string = fmtUsd): string {
+  if (original != null && original - price > 0.004) return `<s>${fmt(original)}</s> <b>${fmt(price)}</b>`;
+  return `<b>${fmt(price)}</b>`;
 }
 
 /** Plain button text price: "$2.00 → $1.90" or "$2.00" */
-export function priceText(price: number, original?: number | null): string {
-  if (original != null && original - price > 0.004) return `${fmtUsd(original)} → ${fmtUsd(price)}`;
-  return fmtUsd(price);
+export function priceText(price: number, original?: number | null, fmt: (n: number) => string = fmtUsd): string {
+  if (original != null && original - price > 0.004) return `${fmt(original)} → ${fmt(price)}`;
+  return fmt(price);
 }
 
 export function discountPercent(price: number, original?: number | null): number {

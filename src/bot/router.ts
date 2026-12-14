@@ -72,6 +72,7 @@ export async function onCallback(ctx: BotContext, data: string, botUsername: str
       if (a === 'f') return showMethods(ctx);
       if (a === 'm') return showAmounts(ctx, b as DepositMethod);
       if (a === 'n') return showAmounts(ctx, 'nowpayments', b);
+      if (a === 'v') return showAmounts(ctx, b as DepositMethod, c);
       if (a === 'a') return startDeposit(ctx, b as DepositMethod, Number(c), parts[4]);
       if (a === 'c') return askCustomAmount(ctx, b as DepositMethod, c);
       if (a === 'o') return payWithGateway(ctx, Number(b), null);

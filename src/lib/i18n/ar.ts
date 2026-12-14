@@ -54,11 +54,13 @@ export const ar: Partial<Record<keyof typeof en, string>> & Record<string, strin
   // ── payment method labels ──
   method_binance_pay: 'Binance Pay',
   method_binance_id: 'بينانس (Pay ID)',
+  method_bybit_uid: 'بايبت (UID)',
   method_nowpayments: 'USDT BEP20',
   method_shamcash: 'شام كاش',
   method_admin: 'رصيد من الإدارة',
   pay_with_binance_pay: 'ادفع عبر Binance Pay',
   pay_with_binance_id: 'ادفع عبر بينانس (Pay ID)',
+  pay_with_bybit_uid: 'ادفع عبر بايبت (UID)',
   pay_with_nowpayments: 'ادفع بـ USDT (BEP20)',
   pay_with_shamcash: 'ادفع عبر شام كاش',
 
@@ -196,13 +198,14 @@ export const ar: Partial<Record<keyof typeof en, string>> & Record<string, strin
 
   // ── deposit ──
   deposit_menu:
-    '{e:deposit} <b>شحن الرصيد</b>\n━━━━━━━━━━━━\n{e:wallet} الرصيد › <b>{balance} USD</b>\n━━━━━━━━━━━━\n\n' +
+    '{e:deposit} <b>شحن الرصيد</b>\n━━━━━━━━━━━━\n{e:wallet} الرصيد › <b>{balance}</b>\n━━━━━━━━━━━━\n\n' +
     '{e:stats} <b>آخر العمليات</b>\n<blockquote>{activity}</blockquote>\n\n<i>اشحن محفظتك لتشتري فوراً!</i> {e:delivery}',
   deposit_no_activity: '<i>لا شيء بعد — ستظهر أول شحنة هنا.</i>',
   deposit_no_methods: '{e:info} لا توجد طريقة دفع متاحة حالياً. تواصل مع الدعم.',
   deposit_choose_method: '{e:deposit} <b>اختر طريقة الدفع</b> 👇',
   deposit_choose_amount: '{e:deposit} <b>{method}</b>\n\nاختر المبلغ (الحد الأدنى <b>{min}</b>) 👇',
-  deposit_custom_prompt: '{e:quantity} أرسل المبلغ بالدولار (الأدنى <b>{min}</b>، الأقصى <b>{max}</b>).',
+  deposit_choose_variant: '{e:deposit} <b>كيف تريد الدفع؟</b>',
+  deposit_custom_prompt: '{e:quantity} أرسل المبلغ بعملة {currency} (الأدنى <b>{min}</b>، الأقصى <b>{max}</b>).',
   deposit_amount_invalid: '{e:warning} أرسل مبلغاً بين <b>{min}</b> و <b>{max}</b>.',
   deposit_proof_prompt: '{e:info} أرسل <b>لقطة شاشة</b> للتحويل، أو <b>رقم العملية</b> كنص 👇',
   deposit_check_paid: 'تم استلام الدفعة — أُضيف الرصيد إلى محفظتك!',
@@ -255,7 +258,7 @@ export const ar: Partial<Record<keyof typeof en, string>> & Record<string, strin
   discounts: '{e:discount} <b>خصوماتي</b>\n\n{e:discount} خصمك: <b>{percent}%</b>\n{e:total} إجمالي الإنفاق: {spent}\n{levels}{points}',
   discount_levels_title: '{e:star} <b>مستويات الخصم</b> <i>(حسب إجمالي الإنفاق)</i>',
   discount_level_line: '{mark} {name} {min} ← <b>خصم {percent}%</b>',
-  points_block: '\n{e:points} <b>نقاط الكاش باك:</b> {points} <i>(≈ {value})</i>\n<i>تحصل على {per_usd} نقطة لكل 1$ تنفقه. التحويل يبدأ من {min} نقطة.</i>',
+  points_block: '\n{e:points} <b>نقاط الكاش باك:</b> {points} <i>(≈ {value})</i>\n<i>تحصل على {per_usd} نقطة لكل {one} تنفقه. التحويل يبدأ من {min} نقطة.</i>',
   points_not_enough: 'تحتاج {min} نقطة على الأقل للتحويل.',
   points_redeemed: 'تم تحويل {points} نقطة إلى {amount}!',
   redeem_prompt: '{e:redeem} <b>استخدام كود</b>\n\nأرسل كود الهدية 👇',

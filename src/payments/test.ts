@@ -7,6 +7,8 @@ import { customConfig, customIdOf } from './custom';
 import { binancePayRequest } from './binancePay';
 import { fetchPayTransactions } from './binanceId';
 import { apiBase, enabledCoins } from './nowpayments';
+import { fetchInternalDeposits } from './bybitUid';
+import { ghcashKey, receivingWallet } from './ghcash';
 import { fetchJson, GatewayError } from './util';
 
 // "Test keys" for the admin panel: one harmless, read-only call per gateway that tells
@@ -48,6 +50,15 @@ export async function testGatewayKeys(env: Env, s: AppSettings, method: DepositM
     if (method === 'binance_id') {
       const txs = await fetchPayTransactions(env, Date.now() - 24 * 3600_000);
       return { ok: true, message: `Read-only key works — ${txs.length} Pay transfer(s) in the last 24h.` };
+    }
+    if (method === 'bybit_uid') {
+      const recs = await fetchInternalDeposits(env, Date.now() - 24 * 3600_000);
+      return { ok: true, message: `Read-only key works — ${recs.length} internal transfer(s) in the last 24h.` };
+    }
+    if (method === 'shamcash') {
+      if (!(await ghcashKey(env))) return { ok: false, message: 'GH-Cash API key (ghcash_api_key) is not saved yet.' };
+      const w = await receivingWallet(env, s);
+      return { ok: w.status === 'active' || !w.status, message: `GH-Cash works — receiving wallet #${w.id} (${w.address.slice(0, 6)}…${w.address.slice(-4)}), ${w.status ?? 'unknown'}.` };
     }
     if (method === 'nowpayments') {
       const key = await getSecret(env, 'nowpayments_api_key');

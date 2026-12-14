@@ -1,19 +1,18 @@
 import type { BotContext } from '../context';
+import { money, moneyFmt } from '../context';
 import { answer, plain, setState, show, tr } from '../context';
 import { backHomeRow, btn, cb, fmtDate, homeRow } from '../ui';
 import { errorText, methodButton } from './checkout';
 import { methodName } from '../../payments/custom';
-import { enabledGateways, getGateway } from '../../payments';
+import { enabledGateways, getGateway, methodVariants } from '../../payments';
 import { attachProof, cancelDeposit, checkDeposit, createDeposit, getDeposit, listUserDeposits } from '../../services/deposits';
 import type { DepositInstructions } from '../../payments/types';
 import { getUser } from '../../services/users';
-import { fmtUsd, round2 } from '../../lib/money';
-import { userMarket } from '../../lib/markets';
+import { displayToUsd, round2 } from '../../lib/money';
+import { displayCurrency, sypRate, userMarket } from '../../lib/markets';
 import { raw } from '../../lib/i18n';
 import { button, grid, type InlineKeyboard } from '../../lib/telegram';
 import type { DepositMethod, DepositRow } from '../../types';
-import { enabledCoins } from '../../payments/nowpayments';
-import { showNetworks } from './customer';
 
 const STATUS_ICON: Record<DepositRow['status'], string> = {
   pending: '🕓', confirming: '⏳', paid: '✅', expired: '⌛', rejected: '❌', cancelled: '✖️', failed: '⚠️',
@@ -25,9 +24,9 @@ export async function showDepositMenu(ctx: BotContext): Promise<void> {
   const user = (await getUser(env, ctx.st.user.id)) ?? ctx.st.user;
   const deposits = await listUserDeposits(env, user.id, 3).catch(() => [] as DepositRow[]);
   const activity = deposits.length
-    ? deposits.map((d) => `${STATUS_ICON[d.status]} +${fmtUsd(d.credited_amount ?? d.amount_usd)} · ${methodName(ctx.st.s, user.lang, d.method)} · ${fmtDate(d.created_at, user.lang)}`).join('\n')
+    ? deposits.map((d) => `${STATUS_ICON[d.status]} +${money(ctx, d.credited_amount ?? d.amount_usd)} · ${methodName(ctx.st.s, user.lang, d.method)} · ${fmtDate(d.created_at, user.lang)}`).join('\n')
     : tr(ctx, 'deposit_no_activity');
-  const html = tr(ctx, 'deposit_menu', { balance: fmtUsd(user.balance).replace('$', ''), activity: raw(activity) });
+  const html = tr(ctx, 'deposit_menu', { balance: money(ctx, user.balance), activity: raw(activity) });
   await show(ctx, html, [
     [btn(ctx, 'btn_deposit_funds', 'dep:f', 'deposit', 'primary')],
     backHomeRow(ctx, 'prof'),
@@ -51,8 +50,9 @@ function methodMin(ctx: BotContext, method: DepositMethod): number {
 
 export async function showAmounts(ctx: BotContext, method: DepositMethod, coin?: string): Promise<void> {
   const { s, em } = ctx.st;
-  // NOWPayments with several networks: ask which one first
-  if (method === 'nowpayments' && !coin && enabledCoins(s).length > 1 && getGateway(method).isEnabled(s)) return showNetworks(ctx);
+  // several networks (NOWPayments) or currencies (ShamCash): ask which one first
+  const variants = methodVariants(s, method);
+  if (variants.length > 1 && !(coin && variants.some((v) => v.id === coin)) && getGateway(method).isEnabled(s)) return showVariants(ctx, method);
   const coinPart = coin ? [coin] : [];
   let min: number;
   try {
@@ -63,23 +63,41 @@ export async function showAmounts(ctx: BotContext, method: DepositMethod, coin?:
     return;
   }
   const presets = s.payments.deposit_presets.filter((a) => a >= min && a <= s.payments.max_deposit);
-  const kb = grid(presets.map((a) => button({ text: fmtUsd(a), data: cb('dep', 'a', method, a, ...coinPart) }, em)), 3);
+  const kb = grid(presets.map((a) => button({ text: money(ctx, a), data: cb('dep', 'a', method, a, ...coinPart) }, em)), 3);
   kb.push([btn(ctx, 'btn_custom_amount', cb('dep', 'c', method, ...coinPart), 'quantity')]);
-  kb.push(backHomeRow(ctx, coin && enabledCoins(s).length > 1 ? cb('dep', 'm', method) : 'dep:f'));
-  await show(ctx, tr(ctx, 'deposit_choose_amount', { method: methodName(s, ctx.st.user.lang, method), min: fmtUsd(min) }), kb);
+  kb.push(backHomeRow(ctx, coin && variants.length > 1 ? cb('dep', 'm', method) : 'dep:f'));
+  await show(ctx, tr(ctx, 'deposit_choose_amount', { method: methodName(s, ctx.st.user.lang, method), min: money(ctx, min) }), kb);
+}
+
+/** "USD", "USDT" or "SYP": what this customer types amounts in. */
+function shownCurrency(ctx: BotContext): string {
+  return displayCurrency(ctx.st.s, userMarket(ctx.st.s, ctx.st.user));
+}
+
+/** dep:v:<method>:<variant> buttons: a network (NOWPayments) or a currency (ShamCash). */
+export async function showVariants(ctx: BotContext, method: DepositMethod): Promise<void> {
+  const ar = ctx.st.user.lang === 'ar';
+  const kb: InlineKeyboard = methodVariants(ctx.st.s, method).map((v) => [button({ text: ar ? v.label_ar : v.label_en, data: cb('dep', 'v', method, v.id), style: 'primary' }, ctx.st.em)]);
+  kb.push(backHomeRow(ctx, 'dep:f'));
+  await show(ctx, tr(ctx, method === 'nowpayments' ? 'deposit_choose_network' : 'deposit_choose_variant'), kb);
 }
 
 export async function askCustomAmount(ctx: BotContext, method: DepositMethod, coin?: string): Promise<void> {
   await setState(ctx, { kind: 'await_deposit_amount', data: { method, ...(coin ? { coin } : {}) } });
-  await show(ctx, tr(ctx, 'deposit_custom_prompt', { min: fmtUsd(methodMin(ctx, method)), max: fmtUsd(ctx.st.s.payments.max_deposit) }), [backHomeRow(ctx, cb('dep', 'm', method))]);
+  await show(ctx, tr(ctx, 'deposit_custom_prompt', { currency: shownCurrency(ctx), min: money(ctx, methodMin(ctx, method)), max: money(ctx, ctx.st.s.payments.max_deposit) }), [backHomeRow(ctx, cb('dep', 'm', method))]);
 }
 
 export async function onDepositAmountText(ctx: BotContext, text: string, data: Record<string, unknown>): Promise<void> {
   const method = String(data.method) as DepositMethod;
-  const amount = round2(Number(text.replace(',', '.').replace(/[^0-9.]/g, '')));
+  // typed in the market's display currency (pounds in Syria): the wallet is credited in USD
+  // Arabic-Indic digits (١٥٧٠) and thousands separators ("1,570", "1 570") are fine
+  const latin = text.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/٫/g, '.').replace(/٬/g, ',');
+  const typed = Number(latin.replace(/[,\s](?=\d{3}\b)/g, '').replace(',', '.').replace(/[^0-9.]/g, ''));
+  const s = ctx.st.s;
+  const amount = round2(displayToUsd(typed, displayCurrency(s, userMarket(s, ctx.st.user)), sypRate(s)));
   const min = methodMin(ctx, method);
   if (!isFinite(amount) || amount < min || amount > ctx.st.s.payments.max_deposit) {
-    await ctx.reply(tr(ctx, 'deposit_amount_invalid', { min: fmtUsd(min), max: fmtUsd(ctx.st.s.payments.max_deposit) }), { parse_mode: 'HTML' });
+    await ctx.reply(tr(ctx, 'deposit_amount_invalid', { min: money(ctx, min), max: money(ctx, ctx.st.s.payments.max_deposit) }), { parse_mode: 'HTML' });
     return;
   }
   await setState(ctx, null);
@@ -90,7 +108,7 @@ export async function startDeposit(ctx: BotContext, method: DepositMethod, amoun
   const { s } = ctx.st;
   const min = methodMin(ctx, method);
   if (amount < min || amount > s.payments.max_deposit) {
-    await answer(ctx, plain(tr(ctx, 'deposit_amount_invalid', { min: fmtUsd(min), max: fmtUsd(s.payments.max_deposit) })), true);
+    await answer(ctx, plain(tr(ctx, 'deposit_amount_invalid', { min: money(ctx, min), max: money(ctx, s.payments.max_deposit) })), true);
     return;
   }
   try {
@@ -135,7 +153,7 @@ export async function onCheckDeposit(ctx: BotContext, id: string): Promise<void>
     const res = await checkDeposit(ctx.st.app, id);
     if (res.status === 'paid') {
       await answer(ctx, plain(tr(ctx, 'deposit_check_paid')), true);
-      await show(ctx, tr(ctx, 'deposit_paid_screen', { amount: fmtUsd(res.credited_amount ?? res.amount_usd) }), [homeRow(ctx)]);
+      await show(ctx, tr(ctx, 'deposit_paid_screen', { amount: money(ctx, res.credited_amount ?? res.amount_usd) }), [homeRow(ctx)]);
     } else if (res.status === 'expired' || res.status === 'cancelled' || res.status === 'failed' || res.status === 'rejected') {
       await answer(ctx, plain(tr(ctx, 'deposit_expired')), true);
     } else {
@@ -173,7 +191,7 @@ export async function onProof(ctx: BotContext, data: Record<string, unknown>, pr
     // attachProof tells the customer itself (pay_proof_received) or credits right away (Binance order id)
     const d = await attachProof(ctx.st.app, id, proof);
     await setState(ctx, null);
-    if (d.status === 'paid') await ctx.reply(tr(ctx, 'deposit_paid_screen', { amount: fmtUsd(d.credited_amount ?? d.amount_usd) }), { parse_mode: 'HTML', reply_markup: { inline_keyboard: [homeRow(ctx)] } as never });
+    if (d.status === 'paid') await ctx.reply(tr(ctx, 'deposit_paid_screen', { amount: money(ctx, d.credited_amount ?? d.amount_usd) }), { parse_mode: 'HTML', reply_markup: { inline_keyboard: [homeRow(ctx)] } as never });
   } catch (e) {
     await ctx.reply(errorText(ctx, e), { parse_mode: 'HTML' });
   }

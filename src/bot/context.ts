@@ -1,6 +1,7 @@
 import type { Context } from 'grammy';
 import type { AppCtx, Env } from '../env';
 import type { AppSettings, MarketConfig } from '../lib/settings';
+import { moneyFor, userMarket } from '../lib/markets';
 import type { EmojiResolver } from '../lib/emoji';
 import type { Lang, UserRow, UserState } from '../types';
 import type { InlineKeyboard } from '../lib/telegram';
@@ -31,6 +32,16 @@ export interface BotState {
 }
 
 export type BotContext = Context & { st: BotState };
+
+/** An amount shown to this customer, in their market's display currency (USD / USDT / SYP). */
+export function money(ctx: BotContext, usd: number | string | null | undefined): string {
+  return moneyFor(ctx.st.s, userMarket(ctx.st.s, ctx.st.user))(usd);
+}
+
+/** The formatter itself (for helpers that take one). */
+export function moneyFmt(ctx: BotContext): (usd: number | string | null | undefined) => string {
+  return moneyFor(ctx.st.s, userMarket(ctx.st.s, ctx.st.user));
+}
 
 export function lang(ctx: BotContext): Lang {
   return ctx.st.user.lang;

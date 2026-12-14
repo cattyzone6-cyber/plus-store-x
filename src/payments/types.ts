@@ -13,7 +13,7 @@ export interface CreateDepositInput {
   amountUsd: number;      // wallet credit wanted
   orderId?: number | null; // pay this order after credit
   lang: Lang;
-  /** NOWPayments: the coin / network the customer picked (must be one of the enabled coins) */
+  /** the variant the customer picked (PaymentGateway.variants): a NOWPayments coin / network, a ShamCash currency */
   coin?: string | null;
 }
 
@@ -41,11 +41,22 @@ export interface CheckResult {
   meta?: Record<string, unknown>;
 }
 
+export interface PaymentVariant {
+  id: string;
+  label_en: string;
+  label_ar: string;
+}
+
 export interface PaymentGateway {
   method: DepositMethod;
   isEnabled(s: AppSettings): boolean;
   /** min deposit for this method in USD */
   minAmount(s: AppSettings): number;
+  /**
+   * Choices the customer makes before the amount (NOWPayments: coin / network, ShamCash: SYP or USD).
+   * With more than one the bot asks; the pick reaches create() as `coin`.
+   */
+  variants?(s: AppSettings): PaymentVariant[];
   create(app: AppCtx, s: AppSettings, input: CreateDepositInput): Promise<DepositInstructions>;
   /**
    * Ask the provider for the deposit's real state (cron, "I've paid" button, webhooks).

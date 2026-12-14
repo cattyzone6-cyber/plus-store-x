@@ -20,7 +20,7 @@ export const payAr: Record<string, string> = {
   pay_binance_id_instructions:
     '{e:binance} <b>تحويل عبر Binance Pay ID</b>\n\n' +
     '{e:deposit} الرصيد المضاف: <b>{credit}</b>\n{fee_line}' +
-    '{e:total} أرسل بالضبط: <b><code>{amount}</code> USDT</b>\n' +
+    '{e:total} أرسل بالضبط: <b><code>{amount}</code> USDT</b> {usdc_hint}\n' +
     '{e:key} Pay ID: <code>{pay_id}</code>{receiver_line}\n' +
     '{e:link} الملاحظة / المرجع: <code>{reference}</code>\n\n' +
     '{e:warning} <b>أرسل المبلغ بالضبط</b> (مع الكسور) — هكذا نتعرف على دفعتك.\n' +
@@ -30,17 +30,36 @@ export const payAr: Record<string, string> = {
   pay_binance_id_manual_instructions:
     '{e:binance} <b>تحويل عبر Binance Pay ID</b>\n\n' +
     '{e:deposit} الرصيد المضاف: <b>{credit}</b>\n{fee_line}' +
-    '{e:total} أرسل بالضبط: <b><code>{amount}</code> USDT</b>\n' +
+    '{e:total} أرسل بالضبط: <b><code>{amount}</code> USDT</b> {usdc_hint}\n' +
     '{e:key} Pay ID: <code>{pay_id}</code>{receiver_line}\n' +
     '{e:link} الملاحظة / المرجع: <code>{reference}</code>\n\n' +
     '{e:warning} أرسل <b>المبلغ بالضبط</b> وضع المرجع في الملاحظة.\n' +
     '{instructions}' +
     'ثم اضغط <b>إرسال إثبات الدفع</b> وأرسل صورة التحويل أو <b>رقم الطلب (Order ID)</b> من بينانس. سنضيف الرصيد فور التأكد.\n\n' +
     '{e:clock} أرسل الإثبات خلال {minutes} دقيقة',
+  pay_bybit_uid_instructions:
+    '{e:usdt} <b>تحويل بايبت (UID)</b>\n\n' +
+    '{e:deposit} الرصيد المضاف: <b>{credit}</b>\n{fee_line}' +
+    '{e:total} أرسل بالضبط: <b><code>{amount}</code> USDT</b> <i>(أو USDC)</i>\n' +
+    '{e:key} إلى Bybit UID: <code>{uid}</code>{receiver_line}\n\n' +
+    '{e:warning} في بايبت: <b>إرسال ← مستخدم Bybit ← UID</b>. <b>أرسل المبلغ بالضبط</b> (مع الكسور) — هكذا نتعرف على دفعتك.\n' +
+    '{instructions}' +
+    'ثم اضغط <b>لقد دفعت</b>. إذا لم يتم العثور عليها، أرسل لنا <b>رقم العملية (Transaction ID)</b>.\n\n' +
+    '{e:clock} ينتهي خلال {minutes} دقيقة · المرجع <code>{reference}</code>',
+  pay_bybit_uid_manual_instructions:
+    '{e:usdt} <b>تحويل بايبت (UID)</b>\n\n' +
+    '{e:deposit} الرصيد المضاف: <b>{credit}</b>\n{fee_line}' +
+    '{e:total} أرسل بالضبط: <b><code>{amount}</code> USDT</b> <i>(أو USDC)</i>\n' +
+    '{e:key} إلى Bybit UID: <code>{uid}</code>{receiver_line}\n\n' +
+    '{e:warning} في بايبت: <b>إرسال ← مستخدم Bybit ← UID</b>، <b>المبلغ بالضبط</b>.\n' +
+    '{instructions}' +
+    'ثم اضغط <b>إرسال إثبات الدفع</b> وأرسل صورة التحويل أو <b>رقم العملية</b>. سنضيف الرصيد فور التأكد.\n\n' +
+    '{e:clock} أرسل الإثبات خلال {minutes} دقيقة · المرجع <code>{reference}</code>',
+  pay_usdc_hint: '<i>(أو USDC)</i>',
   pay_receiver_line: '\n{e:profile} المستلم: <b>{name}</b>',
 
   pay_nowpayments_instructions:
-    '{e:usdt} <b>USDT (BEP20)</b>\n\n' +
+    '{e:usdt} <b>{currency} · {network}</b>\n\n' +
     '{e:deposit} الرصيد المضاف: <b>{credit}</b>\n{fee_line}' +
     '{e:total} أرسل بالضبط: <b><code>{amount}</code> {currency}</b>\n' +
     '{e:key} العنوان:\n<code>{address}</code>\n\n' +
@@ -49,6 +68,16 @@ export const payAr: Record<string, string> = {
     'سيُضاف الرصيد تلقائياً بعد تأكيد الشبكة.\n' +
     '{e:clock} ينتهي خلال {minutes} دقيقة · المرجع <code>{reference}</code>',
 
+  pay_shamcash_auto_instructions:
+    '{e:shamcash} <b>شام كاش</b>\n\n' +
+    '{e:deposit} الرصيد المضاف: <b>{credit}</b>\n{fee_line}' +
+    '{e:total} أرسل بالضبط: <b><code>{amount}</code> {currency}</b>\n' +
+    '{e:key} إلى عنوان شام كاش هذا:\n<code>{address}</code>\n' +
+    '{e:profile} الاسم: <b>{account_name}</b>\n\n' +
+    '{e:warning} <b>أرسل المبلغ بالضبط بعملة {currency}</b> — هكذا نتعرف على تحويلك.\n' +
+    '{instructions}' +
+    'سيُضاف الرصيد تلقائياً. إذا لم يُعثر عليه اضغط <b>إرسال الإثبات</b> وأرسل <b>رقم العملية</b>.\n\n' +
+    '{e:clock} ينتهي خلال {minutes} دقيقة · المرجع <code>{reference}</code>',
   pay_shamcash_instructions:
     '{e:shamcash} <b>شام كاش</b>\n\n' +
     '{e:deposit} الرصيد المضاف: <b>{credit}</b>\n{fee_line}' +

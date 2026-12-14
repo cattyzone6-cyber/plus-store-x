@@ -1,6 +1,6 @@
 import type { Env } from '../env';
 import type { ButtonStyle, Lang } from '../types';
-import type { Rounding } from './money';
+import type { DisplayCurrency, Rounding } from './money';
 import { db, must } from './db';
 import { decrypt, encrypt } from './crypto';
 
@@ -147,6 +147,19 @@ export interface AppSettings {
       instructions_en: string;
       instructions_ar: string;
     };
+    /** personal Bybit transfers to the store's UID (USDT / USDC, free, instant) */
+    bybit_uid: {
+      enabled: boolean;
+      uid: string;
+      receiver_name: string;
+      fee_percent: number;
+      /** 'manual' = proof + admin approval; 'auto' = matched with a read-only Bybit API key (secrets bybit_api_key / bybit_api_secret) */
+      verify: 'manual' | 'auto';
+      /** add random cents so transfers can be matched by amount */
+      unique_amount: boolean;
+      instructions_en: string;
+      instructions_ar: string;
+    };
     /** gateways run from API definitions (JSON) pasted by the owner; deposits use method c_<id> */
     custom: CustomGatewayConfig[];
     nowpayments: {
@@ -163,12 +176,20 @@ export interface AppSettings {
       account_name: string;
       account_number: string;
       qr_image_url: string;
-      currency: 'USD' | 'SYP';
+      /** what the customer transfers: dollars, pounds (converted), or their choice ('both'). The wallet is always USD. */
+      currency: 'USD' | 'SYP' | 'both';
+      /** the store's rate: new Syrian pounds per 1 USD (since the 2026 redenomination), e.g. 157. Also used to show SYP prices. */
       syp_per_usd: number;
       min_amount: number;
       fee_percent: number;
       instructions_en: string;
       instructions_ar: string;
+      /** 'manual': an admin approves the proof. 'ghcash': sham.ghawi.app confirms the transfer (secret ghcash_api_key). */
+      verify?: 'manual' | 'ghcash';
+      /** GH-Cash wallet to invoice against; empty = the first active one */
+      ghcash_wallet_id?: string;
+      /** override for tests / a self-hosted GH-Cash; empty = https://sham.ghawi.app */
+      ghcash_base_url?: string;
     };
   };
   referral: { percent: number };
@@ -292,6 +313,8 @@ export interface MarketConfig {
   default_lang: Lang | '';
   /** off = new customers cannot join this market (existing ones keep it) */
   active: boolean;
+  /** how prices and balances are shown here: 'USDT', 'SYP' (at payments.shamcash.syp_per_usd) or 'USD' */
+  display_currency?: DisplayCurrency;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -368,12 +391,22 @@ export const DEFAULT_SETTINGS: AppSettings = {
     deposit_presets: [5, 10, 25, 50, 100],
     deposit_expire_minutes: 60,
     payment_reminder: true,
-    gateway_costs: { nowpayments: 0.5, binance_pay: 0, binance_id: 0, shamcash: 0 },
+    gateway_costs: { nowpayments: 0.5, binance_pay: 0, binance_id: 0, bybit_uid: 0, shamcash: 0 },
     risk: { first_deposit_review_usd: 50, new_account_hours: 24 },
     binance_pay: { enabled: false, fee_percent: 0 },
     binance_id: {
       enabled: false,
       pay_id: '',
+      receiver_name: '',
+      fee_percent: 0,
+      verify: 'manual',
+      unique_amount: true,
+      instructions_en: '',
+      instructions_ar: '',
+    },
+    bybit_uid: {
+      enabled: false,
+      uid: '',
       receiver_name: '',
       fee_percent: 0,
       verify: 'manual',
@@ -394,6 +427,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
       fee_percent: 0,
       instructions_en: '',
       instructions_ar: '',
+      verify: 'manual',
+      ghcash_wallet_id: '',
+      ghcash_base_url: '',
     },
   },
   referral: { percent: 5 },
@@ -548,6 +584,9 @@ export const SECRET_KEYS = [
   'binance_api_secret',
   'nowpayments_api_key',
   'nowpayments_ipn_secret',
+  'ghcash_api_key',
+  'bybit_api_key',
+  'bybit_api_secret',
 ] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 /** per custom gateway (id = CustomGatewayConfig.id) */

@@ -21,7 +21,7 @@ export const payEn: Record<string, string> = {
   pay_binance_id_instructions:
     '{e:binance} <b>Binance Pay ID transfer</b>\n\n' +
     '{e:deposit} Wallet credit: <b>{credit}</b>\n{fee_line}' +
-    '{e:total} Send exactly: <b><code>{amount}</code> USDT</b>\n' +
+    '{e:total} Send exactly: <b><code>{amount}</code> USDT</b> {usdc_hint}\n' +
     '{e:key} Pay ID: <code>{pay_id}</code>{receiver_line}\n' +
     '{e:link} Note / reference: <code>{reference}</code>\n\n' +
     '{e:warning} <b>Send the EXACT amount</b> (including the cents) — this is how we find your payment.\n' +
@@ -31,17 +31,36 @@ export const payEn: Record<string, string> = {
   pay_binance_id_manual_instructions:
     '{e:binance} <b>Binance Pay ID transfer</b>\n\n' +
     '{e:deposit} Wallet credit: <b>{credit}</b>\n{fee_line}' +
-    '{e:total} Send exactly: <b><code>{amount}</code> USDT</b>\n' +
+    '{e:total} Send exactly: <b><code>{amount}</code> USDT</b> {usdc_hint}\n' +
     '{e:key} Pay ID: <code>{pay_id}</code>{receiver_line}\n' +
     '{e:link} Note / reference: <code>{reference}</code>\n\n' +
     '{e:warning} Send the <b>exact amount</b> and put the reference in the note.\n' +
     '{instructions}' +
     'Then tap <b>Send payment proof</b> and send a screenshot or the Binance <b>Order ID</b>. We credit your wallet as soon as we confirm it.\n\n' +
     '{e:clock} Send the proof within {minutes} min',
+  pay_bybit_uid_instructions:
+    '{e:usdt} <b>Bybit transfer (UID)</b>\n\n' +
+    '{e:deposit} Wallet credit: <b>{credit}</b>\n{fee_line}' +
+    '{e:total} Send exactly: <b><code>{amount}</code> USDT</b> <i>(or USDC)</i>\n' +
+    '{e:key} To Bybit UID: <code>{uid}</code>{receiver_line}\n\n' +
+    '{e:warning} In Bybit: <b>Send → Bybit user → UID</b>. <b>Send the EXACT amount</b> (including the cents) — this is how we find your payment.\n' +
+    '{instructions}' +
+    'Then tap <b>I\'ve paid</b>. If it is not found, send us the <b>transaction ID</b> of the transfer.\n\n' +
+    '{e:clock} Expires in {minutes} min · Ref <code>{reference}</code>',
+  pay_bybit_uid_manual_instructions:
+    '{e:usdt} <b>Bybit transfer (UID)</b>\n\n' +
+    '{e:deposit} Wallet credit: <b>{credit}</b>\n{fee_line}' +
+    '{e:total} Send exactly: <b><code>{amount}</code> USDT</b> <i>(or USDC)</i>\n' +
+    '{e:key} To Bybit UID: <code>{uid}</code>{receiver_line}\n\n' +
+    '{e:warning} In Bybit: <b>Send → Bybit user → UID</b>, the <b>exact amount</b>.\n' +
+    '{instructions}' +
+    'Then tap <b>Send payment proof</b> and send a screenshot or the <b>transaction ID</b>. We credit your wallet as soon as we confirm it.\n\n' +
+    '{e:clock} Send the proof within {minutes} min · Ref <code>{reference}</code>',
+  pay_usdc_hint: '<i>(or USDC)</i>',
   pay_receiver_line: '\n{e:profile} Receiver: <b>{name}</b>',
 
   pay_nowpayments_instructions:
-    '{e:usdt} <b>USDT (BEP20)</b>\n\n' +
+    '{e:usdt} <b>{currency} · {network}</b>\n\n' +
     '{e:deposit} Wallet credit: <b>{credit}</b>\n{fee_line}' +
     '{e:total} Send exactly: <b><code>{amount}</code> {currency}</b>\n' +
     '{e:key} Address:\n<code>{address}</code>\n\n' +
@@ -50,6 +69,16 @@ export const payEn: Record<string, string> = {
     'Your wallet is credited automatically after the blockchain confirms.\n' +
     '{e:clock} Expires in {minutes} min · Ref <code>{reference}</code>',
 
+  pay_shamcash_auto_instructions:
+    '{e:shamcash} <b>ShamCash</b>\n\n' +
+    '{e:deposit} Wallet credit: <b>{credit}</b>\n{fee_line}' +
+    '{e:total} Send exactly: <b><code>{amount}</code> {currency}</b>\n' +
+    '{e:key} To this ShamCash address:\n<code>{address}</code>\n' +
+    '{e:profile} Name: <b>{account_name}</b>\n\n' +
+    '{e:warning} <b>Send the EXACT amount in {currency}</b> — this is how we find your transfer.\n' +
+    '{instructions}' +
+    'Your wallet is credited automatically. If it is not found, tap <b>Send proof</b> and send the <b>transaction number</b>.\n\n' +
+    '{e:clock} Expires in {minutes} min · Ref <code>{reference}</code>',
   pay_shamcash_instructions:
     '{e:shamcash} <b>ShamCash</b>\n\n' +
     '{e:deposit} Wallet credit: <b>{credit}</b>\n{fee_line}' +

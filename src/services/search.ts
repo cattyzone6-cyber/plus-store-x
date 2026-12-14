@@ -1,5 +1,5 @@
 import type { Env } from '../env';
-import type { AppSettings } from '../lib/settings';
+import type { AppSettings, MarketConfig } from '../lib/settings';
 import type { ProductGroupRow, ProductRow, UserRow } from '../types';
 import { db, must } from '../lib/db';
 import { orderPacks, viewProducts, type GroupView, type ProductView } from './catalog';
@@ -63,7 +63,8 @@ function byStockThenName<T>(stock: (x: T) => boolean, name: (x: T) => string) {
   return (a: T, b: T) => Number(stock(b)) - Number(stock(a)) || nameCollator.compare(name(a), name(b));
 }
 
-export async function searchCatalog(env: Env, s: AppSettings, query: string, user: UserRow | null, limit = 20): Promise<SearchResult> {
+/** `market`: price for this market without a customer (shared inline cards); default: the customer's. */
+export async function searchCatalog(env: Env, s: AppSettings, query: string, user: UserRow | null, limit = 20, market?: MarketConfig | null): Promise<SearchResult> {
   const words = searchWords(query);
   if (!words.length) return { groups: [], packs: [] };
 
@@ -85,7 +86,7 @@ export async function searchCatalog(env: Env, s: AppSettings, query: string, use
     'search packs',
   ) as ProductRow[];
   const visibleRows = rows.filter((r) => !r.group_id || groupById.get(r.group_id)?.is_active === true);
-  const views = (await viewProducts(env, s, visibleRows, user)).filter((v) => sellable(s, v));
+  const views = (await viewProducts(env, s, visibleRows, user, market !== undefined ? { market } : {})).filter((v) => sellable(s, v));
 
   const packsByGroup = new Map<string, ProductView[]>();
   for (const v of views) {
@@ -123,7 +124,7 @@ export async function searchCatalog(env: Env, s: AppSettings, query: string, use
 }
 
 /** What inline mode shows before anything is typed: featured products first, then the rest. */
-export async function featuredCatalog(env: Env, s: AppSettings, user: UserRow | null, limit = 20): Promise<SearchResult> {
+export async function featuredCatalog(env: Env, s: AppSettings, user: UserRow | null, limit = 20, market?: MarketConfig | null): Promise<SearchResult> {
   const groups = must(
     await db(env).from('product_groups').select('*').eq('is_active', true).order('is_featured', { ascending: false }).order('sort').order('name_en').limit(limit),
     'featured groups',
@@ -134,7 +135,7 @@ export async function featuredCatalog(env: Env, s: AppSettings, user: UserRow | 
     'featured packs',
   ) as ProductRow[];
   const groupById = new Map(groups.map((g) => [g.id, g]));
-  const views = (await viewProducts(env, s, rows.filter((r) => !r.group_id || groupById.has(r.group_id)), user)).filter((v) => sellable(s, v) && !v.pricing.soldOut);
+  const views = (await viewProducts(env, s, rows.filter((r) => !r.group_id || groupById.has(r.group_id)), user, market !== undefined ? { market } : {})).filter((v) => sellable(s, v) && !v.pricing.soldOut);
 
   const byGroup = new Map<string, ProductView[]>();
   for (const v of views) {

@@ -1,4 +1,5 @@
 import type { BotContext } from '../context';
+import { money, moneyFmt } from '../context';
 import { answer, plain, setState, show, tr } from '../context';
 import { backHomeRow, btn, cb, fmtDate, homeRow, isActiveOrderForWarranty, statusLabel, STATUS_EMOJI, truncate } from '../ui';
 import { getOrder, listUserOrders } from '../../services/orders';
@@ -47,15 +48,15 @@ export async function showProfile(ctx: BotContext): Promise<void> {
     name: displayName(u),
     id: u.id,
     joined: fmtDate(u.joined_at, u.lang),
-    balance: fmtUsd(u.balance),
+    balance: money(ctx, u.balance),
     points: u.points,
     orders: u.orders_count,
-    spent: fmtUsd(u.total_spent),
-    deposited: fmtUsd(u.total_deposited),
-    referral_block: raw(s.features.referrals ? tr(ctx, 'profile_referral_block', { percent: s.referral.percent, invited: u.referrals_count, earned: fmtUsd(u.referral_earned) }) : ''),
+    spent: money(ctx, u.total_spent),
+    deposited: money(ctx, u.total_deposited),
+    referral_block: raw(s.features.referrals ? tr(ctx, 'profile_referral_block', { percent: s.referral.percent, invited: u.referrals_count, earned: money(ctx, u.referral_earned) }) : ''),
     discount_line: raw((u.is_reseller ? tr(ctx, 'profile_reseller_line') : '') + (u.is_reseller ? '' : levelText(ctx, u, discount))),
     latest: raw(latest.length
-      ? latest.map((o) => tr(ctx, 'profile_order_line', { status: STATUS_EMOJI[o.status], code: o.code, product: truncate(o.product_name, 30), total: fmtUsd(o.total) })).join('\n')
+      ? latest.map((o) => tr(ctx, 'profile_order_line', { status: STATUS_EMOJI[o.status], code: o.code, product: truncate(o.product_name, 30), total: money(ctx, o.total) })).join('\n')
       : tr(ctx, 'profile_no_orders')),
   });
 
@@ -96,7 +97,7 @@ export async function showOrders(ctx: BotContext, page: number): Promise<void> {
     return;
   }
   const kb: InlineKeyboard = list.map((o) => [
-    button({ text: truncate(`${STATUS_EMOJI[o.status]} ${o.product_name} · ${fmtUsd(o.total)}${o.ends_at ? ` · ${tr(ctx, 'order_list_ends', { end: fmtDate(o.ends_at, ctx.st.user.lang) })}` : ''}`, 64), data: cb('o', o.id) }, ctx.st.em),
+    button({ text: truncate(`${STATUS_EMOJI[o.status]} ${o.product_name} · ${money(ctx, o.total)}${o.ends_at ? ` · ${tr(ctx, 'order_list_ends', { end: fmtDate(o.ends_at, ctx.st.user.lang) })}` : ''}`, 64), data: cb('o', o.id) }, ctx.st.em),
   ]);
   const nav = [];
   if (page > 0) nav.push(btn(ctx, 'btn_prev', cb('orders', page - 1), 'back'));
@@ -143,11 +144,11 @@ export async function showOrder(ctx: BotContext, id: number): Promise<void> {
     code: o.code,
     product: o.product_name,
     qty: o.quantity,
-    total: fmtUsd(o.total),
+    total: money(ctx, o.total),
     status: statusLabel(ctx, o.status),
     date: fmtDate(o.created_at, lang),
     warranty_line: raw(warranty ? `\n${warranty}` : ''),
-    refunded_line: raw(Number(o.refunded_amount) > 0 ? `\n${tr(ctx, 'order_refunded_line', { amount: fmtUsd(o.refunded_amount) })}` : ''),
+    refunded_line: raw(Number(o.refunded_amount) > 0 ? `\n${tr(ctx, 'order_refunded_line', { amount: money(ctx, o.refunded_amount) })}` : ''),
     items: raw(items ? `\n\n${tr(ctx, 'order_items_title')}\n${items}` : ''),
   });
 
@@ -184,7 +185,7 @@ export async function showReferrals(ctx: BotContext, botUsername: string): Promi
   if (!s.features.referrals) return void (await show(ctx, tr(ctx, 'feature_disabled'), [homeRow(ctx)]));
   const u = await freshUser(ctx);
   const link = referralLink(botUsername, u.id);
-  const html = tr(ctx, 'referrals', { percent: s.referral.percent, link, invited: u.referrals_count, earned: fmtUsd(u.referral_earned) });
+  const html = tr(ctx, 'referrals', { percent: s.referral.percent, link, invited: u.referrals_count, earned: money(ctx, u.referral_earned) });
   const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(s.brand.name)}`;
   await show(ctx, html, [
     [button({ text: tr(ctx, 'btn_copy_link'), emoji: 'link', copy: link, style: 'primary' }, em)],
@@ -203,7 +204,7 @@ export async function showDiscounts(ctx: BotContext): Promise<void> {
     levels = `\n${tr(ctx, 'discount_levels_title')}\n` + sorted.map((l) => tr(ctx, 'discount_level_line', {
       mark: Number(u.total_spent) >= l.min_spent ? '✅' : '▫️',
       name: (u.lang === 'ar' ? l.name_ar : l.name_en) || '',
-      min: fmtUsd(l.min_spent),
+      min: money(ctx, l.min_spent),
       percent: l.percent,
     })).join('\n') + '\n';
   }
@@ -211,12 +212,13 @@ export async function showDiscounts(ctx: BotContext): Promise<void> {
   if (s.features.cashback) {
     points = tr(ctx, 'points_block', {
       points: u.points,
-      value: fmtUsd(u.points * s.cashback.usd_per_point),
+      value: money(ctx, u.points * s.cashback.usd_per_point),
       per_usd: s.cashback.points_per_usd,
+      one: money(ctx, 1),
       min: s.cashback.min_redeem_points,
     });
   }
-  const html = tr(ctx, 'discounts', { percent: personal, spent: fmtUsd(u.total_spent), levels: raw(levels), points: raw(points) });
+  const html = tr(ctx, 'discounts', { percent: personal, spent: money(ctx, u.total_spent), levels: raw(levels), points: raw(points) });
   const kb: InlineKeyboard = [];
   if (s.features.cashback && u.points >= s.cashback.min_redeem_points && u.points > 0) {
     kb.push([btn(ctx, 'btn_redeem_points', 'pts', 'points', 'success', { points: u.points })]);
@@ -233,7 +235,7 @@ export async function redeemPoints(ctx: BotContext): Promise<void> {
   }
   try {
     await rpc(ctx.st.env, 'points_redeem', { p_user_id: u.id, p_points: u.points, p_usd_per_point: s.cashback.usd_per_point });
-    await answer(ctx, plain(tr(ctx, 'points_redeemed', { points: u.points, amount: fmtUsd(u.points * s.cashback.usd_per_point) })), true);
+    await answer(ctx, plain(tr(ctx, 'points_redeemed', { points: u.points, amount: money(ctx, u.points * s.cashback.usd_per_point) })), true);
   } catch (e) {
     await answer(ctx, plain(tr(ctx, `err_${dbErrorCode(e) ?? 'generic'}`)), true);
   }
@@ -251,7 +253,7 @@ export async function onRedeemText(ctx: BotContext, text: string): Promise<void>
   try {
     const amount = await rpc<number>(ctx.st.env, 'redeem_code_use', { p_code: code, p_user_id: ctx.st.user.id });
     await setState(ctx, null);
-    await ctx.reply(tr(ctx, 'redeem_ok', { amount: fmtUsd(amount) }), { parse_mode: 'HTML', reply_markup: { inline_keyboard: [homeRow(ctx)] } as never });
+    await ctx.reply(tr(ctx, 'redeem_ok', { amount: money(ctx, amount) }), { parse_mode: 'HTML', reply_markup: { inline_keyboard: [homeRow(ctx)] } as never });
   } catch (e) {
     const c = dbErrorCode(e);
     await ctx.reply(tr(ctx, c ? `err_${c}` : 'err_generic'), { parse_mode: 'HTML', reply_markup: { inline_keyboard: [backHomeRow(ctx, 'prof')] } as never });

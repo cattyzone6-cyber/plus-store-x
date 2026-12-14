@@ -2,7 +2,7 @@ import type { Env } from '../env';
 import type { ProductRow, UserRow } from '../types';
 import type { AppSettings, MarketConfig } from './settings';
 import { getSecret } from './settings';
-import { applyRounding, round2 } from './money';
+import { applyRounding, fmtMoney, round2, type DisplayCurrency } from './money';
 
 // Markets (docs/MARKETS.md): regions with their own bot, prices and payment methods.
 // 'global' always exists and uses the main bot; with markets off everyone is in it.
@@ -46,6 +46,35 @@ export function marketForHost(s: AppSettings, host: string): MarketConfig {
 /** Is this deposit method allowed in the market? (empty list = all enabled methods) */
 export function marketAllowsMethod(m: MarketConfig, method: string): boolean {
   return !m.payment_methods?.length || m.payment_methods.includes(method);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Showing money (the wallet is USD; each market shows it its own way)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The store's rate: new Syrian pounds per 1 USD (Payments → ShamCash). 0 = not set. */
+export function sypRate(s: AppSettings): number {
+  const r = Number(s.payments?.shamcash?.syp_per_usd) || 0;
+  return r > 0 && Number.isFinite(r) ? r : 0;
+}
+
+/** Display currency of a market; SYP needs a rate, else USD. */
+export function displayCurrency(s: AppSettings, m: MarketConfig | null | undefined): DisplayCurrency {
+  const c = m?.display_currency ?? 'USD';
+  if (c === 'SYP' && !sypRate(s)) return 'USD';
+  return c;
+}
+
+/** Formatter for amounts shown to a market's customers. */
+export function moneyFor(s: AppSettings, m: MarketConfig | null | undefined): (usd: number | string | null | undefined) => string {
+  const cur = displayCurrency(s, m);
+  const rate = sypRate(s);
+  return (usd) => fmtMoney(usd, cur, rate);
+}
+
+/** Formatter for messages to one customer (their market's currency). */
+export function moneyForUser(s: AppSettings, user: Pick<UserRow, 'market'> | null | undefined): (usd: number | string | null | undefined) => string {
+  return moneyFor(s, userMarket(s, user));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

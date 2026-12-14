@@ -12,6 +12,7 @@ import { getSettings } from '../../lib/settings';
 import { getEmojiResolver, type EmojiResolver } from '../../lib/emoji';
 import { escapeHtml, raw, t } from '../../lib/i18n';
 import { fmtUsd } from '../../lib/money';
+import { moneyFor, userMarket } from '../../lib/markets';
 import { getUser, langFromCode } from '../../services/users';
 import type { Lang } from '../../types';
 
@@ -72,13 +73,13 @@ function descriptionBlock(text: string): string {
   return d ? `\n<i>${escapeHtml(truncate(d, 300))}</i>` : '';
 }
 
-export function inlineResults(res: SearchResult, lang: Lang, botUsername: string, tt: Translate, em: EmojiResolver): InlineQueryResultArticle[] {
+export function inlineResults(res: SearchResult, lang: Lang, botUsername: string, tt: Translate, em: EmojiResolver, fmt: (usd: number) => string = fmtUsd): InlineQueryResultArticle[] {
   const open = (payload: string) => ({ inline_keyboard: [[{ text: tt('btn_open_in_bot'), url: `https://t.me/${botUsername}?start=${payload}` }]] });
   const out: InlineQueryResultArticle[] = [];
 
   for (const g of res.groups) {
     const name = loc(g.group, 'name', lang);
-    const price = g.fromPrice != null ? fmtUsd(g.fromPrice) : '—';
+    const price = g.fromPrice != null ? fmt(g.fromPrice) : '—';
     out.push({
       type: 'article',
       id: `g${g.group.id}`,
@@ -102,7 +103,7 @@ export function inlineResults(res: SearchResult, lang: Lang, botUsername: string
 
   for (const v of res.packs) {
     const name = loc(v.product, 'name', lang);
-    const price = priceText(v.pricing.unitPrice!, v.pricing.originalUnitPrice);
+    const price = priceText(v.pricing.unitPrice!, v.pricing.originalUnitPrice, fmt);
     const stock = stockLabel(tt, v);
     out.push({
       type: 'article',
@@ -158,13 +159,15 @@ export async function onInlineQuery(ctx: Context, app: AppCtx): Promise<void> {
 
   const query = iq.query.trim().slice(0, 64);
   const searched = !!query && searchWords(query).length > 0;
+  // public prices (the card is shared), in the asker's market and its currency
+  const market = userMarket(s, user);
   const res = searched
-    ? await searchCatalog(env, s, query, null, MAX_RESULTS)
-    : await featuredCatalog(env, s, null, MAX_RESULTS);
+    ? await searchCatalog(env, s, query, null, MAX_RESULTS, market)
+    : await featuredCatalog(env, s, null, MAX_RESULTS, market);
   // inline queries arrive while typing, from anyone (before the flood limiter): only fuller
   // words, at most one recorded miss per Telegram user per minute
   if (searched && !res.groups.length && !res.packs.length && inlineMissAllowed(iq.from.id)) app.waitUntil(recordSearchMiss(env, query, 4));
-  await ctx.answerInlineQuery(inlineResults(res, lang, ctx.me.username, tt, em), {
+  await ctx.answerInlineQuery(inlineResults(res, lang, ctx.me.username, tt, em, moneyFor(s, market)), {
     cache_time: 60,
     is_personal: true,
     button: { text: tt('inline_open_shop'), start_parameter: 'shop' },

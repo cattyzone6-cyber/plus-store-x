@@ -8,7 +8,7 @@ import { t } from '../lib/i18n';
 import { getEmojiResolver } from '../lib/emoji';
 import { button } from '../lib/telegram';
 import { viewProducts, type ProductView } from './catalog';
-import { DEFAULT_MARKET, getMarket, multiMarket } from '../lib/markets';
+import { DEFAULT_MARKET, getMarket, moneyFor, multiMarket } from '../lib/markets';
 import { notifyUser } from './notify';
 
 // Customer favorites. Saving remembers the public price; a cron step messages the customer
@@ -94,7 +94,8 @@ export async function runFavoriteAlerts(app: AppCtx): Promise<void> {
       if (!u || u.blocked_bot || u.is_banned) continue;
       const lang: Lang = u.lang;
       const name = (lang === 'ar' && v.product.name_ar) || v.product.name_en;
-      await notifyUser(env, u.id, t(s, lang, 'favorite_drop', { name, price: fmtUsd(v.pricing.unitPrice!), old: fmtUsd(Number(f.price_at_add)) }, em),
+      const money = moneyFor(s, getMarket(s, userMarkets.get(f.user_id) ?? DEFAULT_MARKET));
+      await notifyUser(env, u.id, t(s, lang, 'favorite_drop', { name, price: money(v.pricing.unitPrice!), old: money(Number(f.price_at_add)) }, em),
         [[button({ text: t(s, lang, 'btn_open_product'), fallbackEmoji: '🛒', data: `p:${v.product.id}`, style: 'success' }, em)]]);
     }
   }

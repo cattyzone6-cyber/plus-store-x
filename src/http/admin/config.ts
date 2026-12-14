@@ -97,7 +97,7 @@ configRoutes.get('/secrets', async (c) => {
 configRoutes.post('/payments/test/:method', async (c) => {
   requireOwner(c);
   const method = c.req.param('method');
-  if (!['binance_pay', 'binance_id', 'nowpayments'].includes(method) && !/^c_[a-z0-9][a-z0-9-]{1,30}$/.test(method)) fail(404, 'Unknown payment method');
+  if (!['binance_pay', 'binance_id', 'bybit_uid', 'shamcash', 'nowpayments'].includes(method) && !/^c_[a-z0-9][a-z0-9-]{1,30}$/.test(method)) fail(404, 'Unknown payment method');
   const s = await getSettings(c.env, true);
   const result = await testGatewayKeys(c.env, s, method as DepositMethod);
   await log(c, 'payments.test', 'payment', method, { ok: result.ok });

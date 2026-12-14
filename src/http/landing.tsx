@@ -735,8 +735,9 @@ function paymentChips(s: AppSettings, ui: UiCopy, lang: Lang): PayChip[] {
   const p = s.payments;
   const all: (PayChip & { on: boolean })[] = [
     { on: p.binance_pay.enabled || p.binance_id.enabled, mark: 'B', name: 'Binance', note: p.binance_pay.enabled ? 'Binance Pay' : 'Pay ID' },
+    { on: !!p.bybit_uid?.enabled, mark: 'BY', name: 'Bybit', note: 'UID · USDT / USDC' },
     { on: p.nowpayments.enabled, mark: '₮', name: 'USDT', note: 'BEP20' },
-    { on: p.shamcash.enabled, mark: 'SC', name: lang === 'ar' ? 'شام كاش' : 'ShamCash', note: p.shamcash.currency === 'SYP' ? 'SYP' : 'USD' },
+    { on: p.shamcash.enabled, mark: 'SC', name: lang === 'ar' ? 'شام كاش' : 'ShamCash', note: p.shamcash.currency === 'both' ? 'SYP / USD' : p.shamcash.currency === 'SYP' ? 'SYP' : 'USD' },
   ];
   // until the owner enables methods, show the supported ones
   const list = all.some((m) => m.on) ? all.filter((m) => m.on) : all;

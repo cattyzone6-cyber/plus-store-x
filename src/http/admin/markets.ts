@@ -27,6 +27,7 @@ const marketSchema = z.object({
   payment_methods: z.array(z.string().regex(/^[a-z0-9_-]{2,40}$/)).max(30).default([]),
   default_lang: z.enum(['en', 'ar', '']).default(''),
   active: z.boolean().default(true),
+  display_currency: z.enum(['USD', 'USDT', 'SYP']).default('USD'),
 });
 
 function baseOf(s: Awaited<ReturnType<typeof getSettings>>, req: Request): string {

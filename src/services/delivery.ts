@@ -1,4 +1,5 @@
 import type { AppCtx } from '../env';
+import { moneyForUser } from '../lib/markets';
 import type { OrderRow } from '../types';
 import { getSettings } from '../lib/settings';
 import { getEmojiResolver } from '../lib/emoji';
@@ -36,7 +37,7 @@ export async function sendDeliveryMessage(app: AppCtx, order: OrderRow): Promise
   const html = t(s, lang, order.delivery.length ? 'delivery_message' : 'delivery_message_no_items', {
     product: order.product_name,
     qty: order.delivered_qty,
-    total: fmtUsd(order.total),
+    total: moneyForUser(s, user)(order.total),
     code: order.code,
     warranty: warrantyText(order, lang),
     items: raw(tooLong ? t(s, lang, 'delivery_items_in_file', {}, em) : itemsHtml),
@@ -89,8 +90,8 @@ export async function sendOrderStatusMessage(app: AppCtx, order: OrderRow, key: 
     code: order.code,
     product: order.product_name,
     qty: order.quantity,
-    total: fmtUsd(order.total),
-    amount: fmtUsd((vars.amount as number) ?? order.refunded_amount),
+    total: moneyForUser(s, user)(order.total),
+    amount: moneyForUser(s, user)((vars.amount as number) ?? order.refunded_amount),
     ...vars,
   }, em) + (eta ? `\n\n${t(s, user.lang, 'order_eta_line', { eta: etaText(user.lang, eta) }, em)}` : '');
   await notifyUser(env, user.id, html, [[button({ text: t(s, user.lang, 'btn_home'), emoji: 'home', data: 'home' }, em)]]);

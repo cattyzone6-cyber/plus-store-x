@@ -116,6 +116,7 @@ const LABELS: Record<string, [string, string]> = {
   // payment methods
   binance_pay: ['Binance Pay', 'Binance Pay'],
   binance_id: ['Binance Pay ID', 'بينانس Pay ID'],
+  bybit_uid: ['Bybit UID', 'بايبت UID'],
   nowpayments: ['USDT (NOWPayments)', 'USDT (NOWPayments)'],
   shamcash: ['ShamCash', 'شام كاش'],
   admin: ['Admin', 'إدارة'],

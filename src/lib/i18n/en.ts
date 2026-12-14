@@ -53,11 +53,13 @@ export const en = {
   // ── payment method labels ──
   method_binance_pay: 'Binance Pay',
   method_binance_id: 'Binance (Pay ID)',
+  method_bybit_uid: 'Bybit (UID)',
   method_nowpayments: 'USDT BEP20',
   method_shamcash: 'ShamCash',
   method_admin: 'Admin credit',
   pay_with_binance_pay: 'Pay with Binance Pay',
   pay_with_binance_id: 'Pay with Binance (Pay ID)',
+  pay_with_bybit_uid: 'Pay with Bybit (UID)',
   pay_with_nowpayments: 'Pay with USDT (BEP20)',
   pay_with_shamcash: 'Pay with ShamCash',
 
@@ -195,13 +197,14 @@ export const en = {
 
   // ── deposit ──
   deposit_menu:
-    '{e:deposit} <b>Deposit</b>\n━━━━━━━━━━━━\n{e:wallet} Balance › <b>{balance} USD</b>\n━━━━━━━━━━━━\n\n' +
+    '{e:deposit} <b>Deposit</b>\n━━━━━━━━━━━━\n{e:wallet} Balance › <b>{balance}</b>\n━━━━━━━━━━━━\n\n' +
     '{e:stats} <b>Recent activity</b>\n<blockquote>{activity}</blockquote>\n\n<i>Deposit funds to buy products instantly!</i> {e:delivery}',
   deposit_no_activity: '<i>Nothing yet — your first top-up will show here.</i>',
   deposit_no_methods: '{e:info} No payment method is available right now. Please contact support.',
   deposit_choose_method: '{e:deposit} <b>Choose a payment method</b> 👇',
   deposit_choose_amount: '{e:deposit} <b>{method}</b>\n\nChoose an amount (min <b>{min}</b>) 👇',
-  deposit_custom_prompt: '{e:quantity} Send the amount in USD (min <b>{min}</b>, max <b>{max}</b>).',
+  deposit_choose_variant: '{e:deposit} <b>How do you want to pay?</b>',
+  deposit_custom_prompt: '{e:quantity} Send the amount in {currency} (min <b>{min}</b>, max <b>{max}</b>).',
   deposit_amount_invalid: '{e:warning} Please send an amount between <b>{min}</b> and <b>{max}</b>.',
   deposit_proof_prompt: '{e:info} Send a <b>screenshot</b> of your transfer, or the <b>transaction ID</b> as text 👇',
   deposit_check_paid: 'Payment received — your wallet was credited!',
@@ -254,7 +257,7 @@ export const en = {
   discounts: '{e:discount} <b>My discounts</b>\n\n{e:discount} Your discount: <b>{percent}%</b>\n{e:total} Total spent: {spent}\n{levels}{points}',
   discount_levels_title: '{e:star} <b>Discount levels</b> <i>(by total spent)</i>',
   discount_level_line: '{mark} {name} {min} → <b>{percent}% off</b>',
-  points_block: '\n{e:points} <b>Cashback points:</b> {points} <i>(≈ {value})</i>\n<i>You get {per_usd} points for every $1 spent. Convert from {min} points.</i>',
+  points_block: '\n{e:points} <b>Cashback points:</b> {points} <i>(≈ {value})</i>\n<i>You get {per_usd} points for every {one} spent. Convert from {min} points.</i>',
   points_not_enough: 'You need at least {min} points to convert.',
   points_redeemed: '{points} points converted to {amount}!',
   redeem_prompt: '{e:redeem} <b>Redeem a code</b>\n\nSend your gift code 👇',
