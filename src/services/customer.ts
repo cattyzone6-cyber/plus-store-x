@@ -3,7 +3,7 @@ import type { AppSettings } from '../lib/settings';
 import type { Lang, OrderRow, UserRow } from '../types';
 import { db, must } from '../lib/db';
 import { escapeHtml, t } from '../lib/i18n';
-import { sendMessage, sendPhoto, type InlineButton, type InlineKeyboard } from '../lib/telegram';
+import { sendFileAcrossBots, sendMessage, type InlineButton, type InlineKeyboard } from '../lib/telegram';
 
 // Customer-facing helpers: copy buttons for delivered credentials, subscription dates,
 // delivery time estimates and the live support chat (customer ↔ admins through the bot).
@@ -126,7 +126,7 @@ export async function forwardToAdmins(env: Env, s: AppSettings, user: UserRow, m
   ]];
   const targets = await adminChats(env, s);
   await Promise.all(targets.map((chat) => (msg.fileId
-    ? sendPhoto(env, chat, msg.fileId, `${head}${body}`, { keyboard }) // ≤ ~900 chars: within the 1024 caption limit
+    ? sendFileAcrossBots(env, chat, msg.fileId, { userId: user.id }, `${head}${body}`, { keyboard }) // ≤ ~900 chars: within the 1024 caption limit
     : sendMessage(env, chat, `${head}${body}`, { keyboard })
   ).catch((e) => console.error('support forward failed', chat, e))));
 }

@@ -5,6 +5,8 @@ export type ButtonStyle = 'default' | 'primary' | 'success' | 'danger';
 
 export interface UserRow {
   id: number;
+  /** market slug (docs/MARKETS.md); 'global' when markets are off */
+  market?: string;
   username: string | null;
   first_name: string | null;
   last_name: string | null;
@@ -169,8 +171,17 @@ export interface ProductGroupRow {
   updated_at: string;
 }
 
+export interface MarketPrice {
+  /** set price in USD for this market (replaces the market markup) */
+  price?: number | null;
+  /** not sold in this market */
+  hidden?: boolean;
+}
+
 export interface ProductRow {
   id: string;
+  /** per-market price overrides: { sy: { price: 5 } } or { sy: { hidden: true } } */
+  market_prices?: Record<string, MarketPrice> | null;
   category_id: string | null;
   name_en: string;
   name_ar: string | null;
@@ -252,6 +263,7 @@ export type OrderStatus =
 
 export interface OrderRow {
   id: number;
+  market?: string | null;
   code: string;
   user_id: number;
   product_id: string | null;
@@ -304,6 +316,7 @@ export type DepositStatus = 'pending' | 'confirming' | 'paid' | 'expired' | 'rej
 
 export interface DepositRow {
   id: string;
+  market?: string | null;
   user_id: number;
   method: DepositMethod;
   amount_usd: number;

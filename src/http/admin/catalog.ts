@@ -135,10 +135,15 @@ const productSchema = z.object({
   group_id: z.string().uuid().nullable().optional(),
   min_margin_percent: z.number().min(0).max(1000).nullable().optional(),
   pinned: z.boolean().optional(),
+  // per market (docs/MARKETS.md): a set price and/or hidden there
+  market_prices: z.record(
+    z.string().regex(/^[a-z0-9][a-z0-9-]{0,19}$/),
+    z.object({ price: z.number().min(0).max(100_000).nullable().optional(), hidden: z.boolean().optional() }),
+  ).optional(),
 });
 
 // Support staff may only touch these product fields; pricing/sources stay with the owner.
-const PRICING_FIELDS = ['pricing_mode', 'markup_percent', 'markup_fixed', 'manual_price', 'base_cost', 'compare_at_price', 'sale_percent', 'qty_discounts', 'routing', 'on_failure', 'min_margin_percent'];
+const PRICING_FIELDS = ['pricing_mode', 'markup_percent', 'markup_fixed', 'manual_price', 'base_cost', 'compare_at_price', 'sale_percent', 'qty_discounts', 'routing', 'on_failure', 'min_margin_percent', 'market_prices'];
 
 /** A pack moved into a product (group) also moves to that product's category. */
 async function withGroupCategory<T extends { group_id?: string | null; category_id?: string | null }>(env: Parameters<typeof db>[0], b: T): Promise<T> {

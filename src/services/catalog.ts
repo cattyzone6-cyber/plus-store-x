@@ -1,5 +1,6 @@
 import type { Env } from '../env';
-import type { AppSettings } from '../lib/settings';
+import type { AppSettings, MarketConfig } from '../lib/settings';
+import { userMarket } from '../lib/markets';
 import type { CategoryRow, ProductGroupRow, ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow, UserRow } from '../types';
 import { db, must } from '../lib/db';
 import { buildOption, priceProduct, type ProductPricing, type SourceOption } from './pricing';
@@ -68,9 +69,23 @@ export async function loadOptions(
   return out;
 }
 
-export async function viewProducts(env: Env, s: AppSettings, products: ProductRow[], user: UserRow | null): Promise<ProductView[]> {
-  const [opts, sales] = await Promise.all([loadOptions(env, products), activeFlashSales(env)]);
-  return products.map((product) => ({ product, pricing: priceProduct(product, opts.get(product.id) ?? [], s, user, { flash: flashFor(sales, product) }) }));
+/**
+ * Price products for a customer. The market (docs/MARKETS.md) is the customer's, or `opts.market`
+ * (e.g. the website's market for a visitor); with neither, the global price. Products hidden in
+ * that market are left out, as if they did not exist there.
+ */
+export async function viewProducts(
+  env: Env,
+  s: AppSettings,
+  products: ProductRow[],
+  user: UserRow | null,
+  opts: { market?: MarketConfig | null } = {},
+): Promise<ProductView[]> {
+  const market = opts.market !== undefined ? opts.market : user ? userMarket(s, user) : null;
+  const [optMap, sales] = await Promise.all([loadOptions(env, products), activeFlashSales(env)]);
+  return products
+    .map((product) => ({ product, pricing: priceProduct(product, optMap.get(product.id) ?? [], s, user, { flash: flashFor(sales, product), market }) }))
+    .filter((v) => !v.pricing.hiddenInMarket);
 }
 
 /**

@@ -4,6 +4,7 @@ import { backHomeRow, btn, cb, chunkLines, discountPercent, homeRow, loc, priceH
 import { activeGroups, orderPacks, getCategory, getGroupView, getProductView, listAllProducts, listCategories, listCategoryEntries, productCounts, UNCATEGORIZED, type GroupView, type ProductView } from '../../services/catalog';
 import { fixedQuantity, priceProduct } from '../../services/pricing';
 import { fmtUsd } from '../../lib/money';
+import { userMarket } from '../../lib/markets';
 import { hasStockAlert, setAlertsOptIn, toggleStockAlert } from '../../services/alerts';
 import { plain } from '../context';
 import { customEmojiHtml } from '../../lib/emoji';
@@ -127,7 +128,7 @@ export async function showUncategorized(ctx: BotContext): Promise<void> {
 /** Product screen: the group's picture/description and one button per pack (full pack names). */
 /** Price a customer without personal discounts pays (what the owner sees as "customer price"). */
 function publicPrice(ctx: BotContext, v: ProductView): number | null {
-  return priceProduct(v.product, v.pricing.options, ctx.st.s, null).unitPrice;
+  return priceProduct(v.product, v.pricing.options, ctx.st.s, null, { market: userMarket(ctx.st.s, ctx.st.user) }).unitPrice;
 }
 
 /** Owner-only lines: provider cost, customer price and profit. Support and customers see nothing. */

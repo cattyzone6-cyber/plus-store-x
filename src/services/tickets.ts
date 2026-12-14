@@ -75,10 +75,10 @@ async function forwardAttachmentToAdmins(app: AppCtx, ticket: TicketRow): Promis
     const admins = must(await db(env).from('admins').select('telegram_id').not('telegram_id', 'is', null), 'admins') as { telegram_id: number }[];
     targets.push(...admins.map((a) => a.telegram_id));
   }
-  const { tg } = await import('../lib/telegram');
+  const { sendFileAcrossBots } = await import('../lib/telegram');
+  // the file id belongs to the bot of the customer's market
   await Promise.all(targets.map((chat) =>
-    tg(env, 'sendPhoto', { chat_id: chat, photo: ticket.attachment_id, caption: `Ticket #${ticket.id}` })
-      .catch(() => tg(env, 'sendDocument', { chat_id: chat, document: ticket.attachment_id, caption: `Ticket #${ticket.id}` }))
+    sendFileAcrossBots(env, chat, ticket.attachment_id!, { userId: ticket.user_id }, `Ticket #${ticket.id}`)
       .catch((e) => console.error('ticket attachment forward failed', e)),
   ));
 }

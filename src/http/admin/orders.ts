@@ -4,6 +4,7 @@ import type { DepositRow, OrderRow } from '../../types';
 import { db } from '../../lib/db';
 import { enqueue } from '../../lib/jobs';
 import { tg } from '../../lib/telegram';
+import { DEFAULT_MARKET, marketBotToken, marketEnv } from '../../lib/markets';
 import { cancelPendingOrder, deliverManual, getOrder, OrderError, refundOrder } from '../../services/orders';
 import { approveManualDeposit, rejectDeposit } from '../../services/deposits';
 import { appCtx, body, check, fail, likePattern, log, paging, requireOwner, type AdminEnv } from './util';
@@ -190,9 +191,12 @@ orderRoutes.post('/deposits/:id/reject', async (c) => {
 
 /** Stream the customer's payment screenshot without exposing the bot token. */
 orderRoutes.get('/deposits/:id/proof', async (c) => {
-  const d = check(await db(c.env).from('deposits').select('proof_file_id').eq('id', c.req.param('id')).maybeSingle()) as { proof_file_id: string | null } | null;
+  const d = check(await db(c.env).from('deposits').select('proof_file_id,market').eq('id', c.req.param('id')).maybeSingle()) as { proof_file_id: string | null; market: string | null } | null;
   if (!d?.proof_file_id) fail(404, 'No proof uploaded');
-  return streamTelegramFile(c.env.TELEGRAM_BOT_TOKEN, await tg<{ file_path: string }>(c.env, 'getFile', { file_id: d.proof_file_id }));
+  // a Telegram file id only works with the bot that received it (the deposit's market bot)
+  const token = (await marketBotToken(c.env, d.market ?? DEFAULT_MARKET)) || c.env.TELEGRAM_BOT_TOKEN;
+  const env = marketEnv(c.env, d.market ?? DEFAULT_MARKET, token);
+  return streamTelegramFile(token, await tg<{ file_path: string }>(env, 'getFile', { file_id: d.proof_file_id }));
 });
 
 export async function streamTelegramFile(token: string, file: { file_path?: string }, cacheSeconds = 300): Promise<Response> {

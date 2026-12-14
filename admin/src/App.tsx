@@ -28,6 +28,7 @@ const Broadcasts = lazy(() => import('./pages/Broadcasts'));
 const Emojis = lazy(() => import('./pages/Emojis'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Admins = lazy(() => import('./pages/Admins'));
+const Markets = lazy(() => import('./pages/Markets'));
 const System = lazy(() => import('./pages/System'));
 const Account = lazy(() => import('./pages/Account'));
 
@@ -75,6 +76,7 @@ export function App() {
           <Route path="settings" element={<OwnerOnly><Settings /></OwnerOnly>} />
           <Route path="settings/:section" element={<OwnerOnly><Settings /></OwnerOnly>} />
           <Route path="admins" element={<OwnerOnly><Admins /></OwnerOnly>} />
+          <Route path="markets" element={<OwnerOnly><Markets /></OwnerOnly>} />
           <Route path="system" element={<OwnerOnly><System /></OwnerOnly>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

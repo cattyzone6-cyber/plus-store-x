@@ -4,6 +4,7 @@ import { backHomeRow, cb, homeRow, loc, truncate } from '../ui';
 import { escapeHtml, raw } from '../../lib/i18n';
 import { db } from '../../lib/db';
 import { fmtUsd, round2 } from '../../lib/money';
+import { userMarket } from '../../lib/markets';
 import { button, type InlineButton, type InlineKeyboard } from '../../lib/telegram';
 import { bundlePayKey, buyBundle, loadBundles, type BundleView } from '../../services/bundles';
 import { isFavorite, listFavorites, toggleFavorite } from '../../services/favorites';
@@ -135,7 +136,7 @@ export async function onToggleFavorite(ctx: BotContext, productId: string): Prom
   if (!v || !v.product.is_active) return answer(ctx);
   // public price exactly as the price-drop cron computes it (flash sales included), so a sale
   // that is already live never looks like a new drop
-  const publicPrice = (await viewProducts(env, s, [v.product], null))[0]?.pricing.unitPrice ?? null;
+  const publicPrice = (await viewProducts(env, s, [v.product], null, { market: userMarket(s, user) }))[0]?.pricing.unitPrice ?? null;
   const on = await toggleFavorite(env, user.id, productId, publicPrice, v.pricing.soldOut);
   await answer(ctx, plain(tr(ctx, on ? 'favorite_added' : 'favorite_removed')));
   return showProduct(ctx, productId);

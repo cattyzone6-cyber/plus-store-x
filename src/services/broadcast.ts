@@ -3,7 +3,8 @@ import type { BroadcastRow, UserRow } from '../types';
 import { db, must } from '../lib/db';
 import { getSettings } from '../lib/settings';
 import { enqueue } from '../lib/jobs';
-import { sendMessage, sendPhoto, TelegramError, type InlineKeyboard } from '../lib/telegram';
+import { sendFileAcrossBots, sendMessage, sendPhoto, TelegramError, type InlineKeyboard } from '../lib/telegram';
+import { baseBotToken } from '../lib/markets';
 import { markBlocked } from './users';
 
 /**
@@ -47,7 +48,9 @@ export async function runBroadcastBatch(app: AppCtx, broadcastId: string): Promi
     await Promise.all(chunk.map(async (u) => {
       const text = (u.lang === 'ar' && b.text_ar?.trim()) || b.text_en;
       try {
-        if (b.image_url) await sendPhoto(env, u.id, b.image_url, text, { keyboard });
+        // a Telegram file id (not a URL) was uploaded through the main bot: other market bots re-upload it
+        if (b.image_url && !/^https?:\/\//i.test(b.image_url)) await sendFileAcrossBots(env, u.id, b.image_url, { token: baseBotToken(env) }, text, { keyboard });
+        else if (b.image_url) await sendPhoto(env, u.id, b.image_url, text, { keyboard });
         else await sendMessage(env, u.id, text, { keyboard, disablePreview: false });
         sent++;
       } catch (e) {

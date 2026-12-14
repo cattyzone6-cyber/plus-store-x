@@ -3,6 +3,8 @@ import type { ProductRow, ProductSourceRow, ProviderProductRow, ProviderRow, Req
 import { applyRounding, round2, round4 } from '../lib/money';
 import { userDiscountPercent } from './users';
 import { resellerBase } from './reseller';
+import { applyMarketPrice, hiddenInMarket } from '../lib/markets';
+import type { MarketConfig } from '../lib/settings';
 
 // Pure pricing / routing logic (no I/O) so it can be unit tested.
 
@@ -40,6 +42,8 @@ export interface ProductPricing {
   minMarginPercent: number;
   /** paused by a price guard (cost jump waiting for review, manual price below margin) */
   paused: ProductRow['paused_reason'];
+  /** not sold in the customer's market (products.market_prices) */
+  hiddenInMarket?: boolean;
   /** null = unlimited, 0 = sold out */
   available: number | null;
   soldOut: boolean;
@@ -91,7 +95,7 @@ export function priceProduct(
   options: SourceOption[],
   s: AppSettings,
   user: (Pick<UserRow, 'discount_percent' | 'total_spent'> & { is_reseller?: boolean; orders_count?: number }) | null,
-  extra: { flash?: { percent: number; ends_at: string } | null } = {},
+  extra: { flash?: { percent: number; ends_at: string } | null; market?: MarketConfig | null } = {},
 ): ProductPricing {
   const route = orderRoute(options, product.routing);
 
@@ -121,6 +125,12 @@ export function priceProduct(
     // margin guard: never below cost × (1 + minimum margin)
     base = applyRounding(Math.max(marked, pricingCost * (1 + minMarginPercent / 100)), s.pricing.rounding);
   }
+
+  // market (docs/MARKETS.md): the normal price is the global price; other markets add their markup
+  // or use a set price, never below cost + the minimum margin
+  const marketFloor = pricingCost != null ? round2(pricingCost * (1 + minMarginPercent / 100)) : null;
+  base = applyMarketPrice(base, product, extra.market, s, marketFloor);
+  const hidden = hiddenInMarket(product, extra.market);
 
   // resellers: their own (lower) margin replaces personal discounts; the normal price stays the "was" price
   const reseller = !!user?.is_reseller && base != null;
@@ -178,8 +188,9 @@ export function priceProduct(
     referenceCost,
     minMarginPercent,
     paused: product.paused_reason ?? null,
+    hiddenInMarket: hidden || undefined,
     available,
-    soldOut: available === 0 || unitPrice == null || !!product.paused_reason,
+    soldOut: available === 0 || unitPrice == null || !!product.paused_reason || hidden,
     route,
     options,
   };

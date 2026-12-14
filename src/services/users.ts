@@ -16,7 +16,8 @@ export function langFromCode(code: string | undefined, fallback: Lang): Lang {
 }
 
 /** Load the user, creating it on first contact. Names/last_seen are refreshed at most every 5 minutes. */
-export async function getOrCreateUser(env: Env, from: TgFrom, defaultLang: Lang): Promise<{ user: UserRow; isNew: boolean }> {
+/** `market`: the market a new customer joins (the bot they started, docs/MARKETS.md). */
+export async function getOrCreateUser(env: Env, from: TgFrom, defaultLang: Lang, market = 'global'): Promise<{ user: UserRow; isNew: boolean }> {
   const existing = must(await db(env).from('users').select('*').eq('id', from.id).maybeSingle(), 'user get') as UserRow | null;
   if (existing) {
     const stale = Date.now() - new Date(existing.last_seen_at).getTime() > 5 * 60_000;
@@ -40,6 +41,7 @@ export async function getOrCreateUser(env: Env, from: TgFrom, defaultLang: Lang)
     first_name: from.first_name ?? null,
     last_name: from.last_name ?? null,
     lang: langFromCode(from.language_code, defaultLang),
+    market,
   };
   const res = await db(env).from('users').insert(row).select('*').single();
   if (res.error) {

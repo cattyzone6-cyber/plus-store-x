@@ -8,6 +8,7 @@ import { t } from '../lib/i18n';
 import { getEmojiResolver } from '../lib/emoji';
 import { button } from '../lib/telegram';
 import { viewProducts, type ProductView } from './catalog';
+import { DEFAULT_MARKET, getMarket, multiMarket } from '../lib/markets';
 import { notifyUser } from './notify';
 
 // Customer favorites. Saving remembers the public price; a cron step messages the customer
@@ -60,14 +61,25 @@ export async function runFavoriteAlerts(app: AppCtx): Promise<void> {
   const productIds = [...new Set(favs.map((f) => f.product_id))];
   const products = must(
     await db(env).from('products')
-      .select('id,category_id,group_id,name_en,name_ar,fulfillment,pricing_mode,markup_percent,markup_fixed,manual_price,base_cost,compare_at_price,sale_percent,min_margin_percent,cost_basis,paused_reason,routing,is_active')
+      .select('id,category_id,group_id,name_en,name_ar,fulfillment,pricing_mode,markup_percent,markup_fixed,manual_price,base_cost,compare_at_price,sale_percent,min_margin_percent,cost_basis,paused_reason,routing,is_active,market_prices')
       .in('id', productIds).eq('is_active', true),
     'favorite packs',
   ) as ProductRow[];
-  const prices = new Map((await viewProducts(env, s, products, null)).map((v) => [v.product.id, v]));
+  // public price in each customer's own market (docs/MARKETS.md)
+  const userMarkets = new Map<number, string>();
+  if (multiMarket(s)) {
+    const rows = must(await db(env).from('users').select('id,market').in('id', [...new Set(favs.map((f) => f.user_id))]), 'favorite markets') as { id: number; market: string | null }[];
+    for (const r of rows) userMarkets.set(r.id, r.market || DEFAULT_MARKET);
+  }
+  const priced = new Map<string, Map<string, ProductView>>();
+  for (const slug of new Set(favs.map((f) => userMarkets.get(f.user_id) ?? DEFAULT_MARKET))) {
+    const views = await viewProducts(env, s, products, null, { market: getMarket(s, slug) });
+    priced.set(slug, new Map(views.map((v) => [v.product.id, v])));
+  }
+  const priceOf = (f: Pick<FavoriteRow, 'user_id' | 'product_id'>) => priced.get(userMarkets.get(f.user_id) ?? DEFAULT_MARKET)?.get(f.product_id);
 
   const drops = favs.filter((f) => {
-    const v = prices.get(f.product_id);
+    const v = priceOf(f);
     return v && !v.pricing.soldOut && isPriceDrop(f.price_at_add == null ? null : Number(f.price_at_add), v.pricing.unitPrice, pct);
   }).slice(0, 10); // at most 10 messages per run
   const now = new Date().toISOString();
@@ -78,7 +90,7 @@ export async function runFavoriteAlerts(app: AppCtx): Promise<void> {
     const em = await getEmojiResolver(env, s);
     for (const f of drops) {
       const u = byId.get(f.user_id);
-      const v = prices.get(f.product_id)!;
+      const v = priceOf(f)!;
       if (!u || u.blocked_bot || u.is_banned) continue;
       const lang: Lang = u.lang;
       const name = (lang === 'ar' && v.product.name_ar) || v.product.name_en;
@@ -94,9 +106,9 @@ export async function runFavoriteAlerts(app: AppCtx): Promise<void> {
   must(await db(env).from('user_favorites').update({ checked_at: now })
     .in('user_id', [...new Set(favs.map((f) => f.user_id))]).in('product_id', productIds), 'favorites checked');
   const dropped = new Set(drops.map((d) => `${d.user_id}:${d.product_id}`));
-  const repriced = favs.filter((f) => dropped.has(`${f.user_id}:${f.product_id}`) || (f.price_at_add == null && prices.get(f.product_id)?.pricing.unitPrice != null)).slice(0, 15);
+  const repriced = favs.filter((f) => dropped.has(`${f.user_id}:${f.product_id}`) || (f.price_at_add == null && priceOf(f)?.pricing.unitPrice != null)).slice(0, 15);
   for (const f of repriced) {
-    must(await db(env).from('user_favorites').update({ price_at_add: prices.get(f.product_id)!.pricing.unitPrice })
+    must(await db(env).from('user_favorites').update({ price_at_add: priceOf(f)!.pricing.unitPrice })
       .eq('user_id', f.user_id).eq('product_id', f.product_id), 'favorite price');
   }
 }

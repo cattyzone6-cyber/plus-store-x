@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { useAction, useApi, useIsOwner } from '../lib/hooks';
 import { useTx } from '../lib/i18n';
 import { usd, dt, label, ORDER_STATUS_TONE, DEPOSIT_STATUS_TONE } from '../lib/format';
-import { ActionBar, Badge, Button, Card, Dialog, ErrorBox, Field, Input, Loading, NumberInput, PageHeader, Stat, Switch, Table, Tabs, Textarea } from '../components/ui';
+import { ActionBar, Badge, Button, Card, Dialog, ErrorBox, Field, Input, Loading, NumberInput, PageHeader, Select, Stat, Switch, Table, Tabs, Textarea } from '../components/ui';
 import type { User } from './Users';
 import { TagEditor } from '../components/UserTags';
 
@@ -18,6 +18,29 @@ interface Detail {
   tickets: { id: number; kind: string; status: string; message: string | null; created_at: string }[];
   referrer: { id: number; username: string | null; first_name: string | null } | null;
   referrals: { id: number; username: string | null; first_name: string | null; total_deposited: number; joined_at: string }[];
+}
+
+/** Market of the customer (docs/MARKETS.md): owners move customers between markets. */
+function MarketBox({ userId, market, balance }: { userId: number; market: string; balance: number }) {
+  const tx = useTx();
+  const { run, busy } = useAction();
+  const st = useApi<{ settings: { markets?: { enabled: boolean; list: { slug: string; name_en: string }[] } } }>('/settings');
+  const [to, setTo] = useState<string | null>(null);
+  const mk = st.data?.settings.markets;
+  if (!mk?.enabled || mk.list.length < 2) return null;
+  const target = to ?? market;
+  const move = () => {
+    if (balance > 0 && !confirm(tx(`This customer has ${usd(balance)} in their wallet. It moves with them and will be spent at the new market's prices. Continue?`, `لدى هذا العميل ${usd(balance)} في محفظته. سينتقل معه ويُصرف بأسعار السوق الجديد. متابعة؟`))) return;
+    void run('market', () => api(`/users/${userId}/market`, { body: { market: target, move_balance: balance > 0 } }), { success: tx('Market changed', 'تم تغيير السوق'), invalidate: [`/users/${userId}`] }).then(() => setTo(null));
+  };
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-ink-800 p-3">
+      <Field className="flex-1" label={tx('Market', 'السوق')} hint={tx('Prices, payment methods and the bot this customer uses.', 'الأسعار وطرق الدفع والبوت الذي يستخدمه العميل.')}>
+        <Select value={target} onChange={(e) => setTo(e.target.value)} options={mk.list.map((m) => ({ value: m.slug, label: `${m.name_en} (${m.slug})` }))} />
+      </Field>
+      <Button variant="primary" disabled={target === market} loading={busy === 'market'} onClick={move}>{tx('Move', 'نقل')}</Button>
+    </div>
+  );
 }
 
 export default function UserDetail() {
@@ -89,6 +112,7 @@ export default function UserDetail() {
               </Button>
             </div>
           )}
+          {owner && <MarketBox userId={u.id} market={(u as { market?: string }).market ?? 'global'} balance={Number(u.balance)} />}
           {d.referrer && <p className="mt-3 text-sm text-ink-400">{tx('Referred by', 'أحاله')} <Link className="text-gold" to={`/users/${d.referrer.id}`}>{d.referrer.first_name ?? d.referrer.id}</Link></p>}
           {u.ban_reason && <p className="mt-2 text-sm text-red-300">{tx('Ban reason:', 'سبب الحظر:')} {u.ban_reason}</p>}
         </Card>

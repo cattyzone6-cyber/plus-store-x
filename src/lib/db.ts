@@ -3,17 +3,19 @@ import type { Env } from '../env';
 
 export type DB = SupabaseClient;
 
-const cache = new WeakMap<object, DB>();
+// keyed by project, not by Env object: market bots use a copy of the Env per update
+const cache = new Map<string, DB>();
 
 /** Service-role Supabase client (bypasses RLS). Never expose to the browser. */
 export function db(env: Env): DB {
-  let client = cache.get(env);
+  const key = `${env.SUPABASE_URL}|${env.SUPABASE_SERVICE_ROLE_KEY}`;
+  let client = cache.get(key);
   if (!client) {
     client = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       global: { headers: { 'x-client-info': 'boti-worker' } },
     });
-    cache.set(env, client);
+    cache.set(key, client);
   }
   return client;
 }

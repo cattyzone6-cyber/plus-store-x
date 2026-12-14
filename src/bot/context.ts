@@ -1,6 +1,6 @@
 import type { Context } from 'grammy';
 import type { AppCtx, Env } from '../env';
-import type { AppSettings } from '../lib/settings';
+import type { AppSettings, MarketConfig } from '../lib/settings';
 import type { EmojiResolver } from '../lib/emoji';
 import type { Lang, UserRow, UserState } from '../types';
 import type { InlineKeyboard } from '../lib/telegram';
@@ -22,6 +22,8 @@ export interface BotState {
   s: AppSettings;
   em: EmojiResolver;
   user: UserRow;
+  /** market of the bot that received this update (docs/MARKETS.md) */
+  market: MarketConfig;
   isNewUser: boolean;
   /** set once the callback query was answered (to avoid answering twice) */
   answered: boolean;
