@@ -42,9 +42,16 @@ export function newKey(): string {
 export type Lang = 'en' | 'ar';
 export type Currency = 'USD' | 'USDT' | 'SYP';
 
+export interface Hero {
+  title: string | null;
+  subtitle: string | null;
+  features: { icon: string; title: string }[];
+}
+
 export interface Boot {
   lang: Lang;
   brand: { name: string; tagline: string; logo: string; accent: string; support: string | null; channel: string | null; landing: string | null };
+  hero: Hero;
   market: { slug: string; name: string; currency: Currency; rate: number; bot: string | null };
   login_bot: string | null;
   regions: { slug: string; name: string; url: string | null }[];

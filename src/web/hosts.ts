@@ -56,6 +56,7 @@ export function cookieDomainFor(s: AppSettings, host: string): string | undefine
 
 /** The Telegram bot of a market (for the sign-in widget and "open in Telegram" links). */
 export function botUsernameOf(s: AppSettings, m: MarketConfig): string {
-  const u = (m.bot_username || (m.slug === DEFAULT_MARKET ? s.brand.bot_username : '') || '').replace(/^@/, '').trim();
+  const main = (m.slug === DEFAULT_MARKET && m.bot_username) || s.brand.bot_username;
+  const u = ((m.slug === DEFAULT_MARKET || m.main_bot ? main : m.bot_username) || '').replace(/^@/, '').trim();
   return /^\w{4,40}$/.test(u) ? u : '';
 }

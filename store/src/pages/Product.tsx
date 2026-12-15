@@ -8,7 +8,7 @@ import { qtyDiscount } from '../lib/money';
 import { Cover, ErrorBox, Notice, Sheet, Skeleton, Spinner, errorText } from '../components/ui';
 import { BackLink } from './Category';
 
-function ProductSkeleton() {
+export function ProductSkeleton() {
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_1.05fr]">
       <Skeleton className="aspect-[5/4] rounded-3xl" />
@@ -119,7 +119,7 @@ function ProductView({ title, description, image, emoji, packs, category }: {
   );
 }
 
-function Details({ text, pack }: { text: string; pack: Pack | undefined }) {
+export function Details({ text, pack }: { text: string; pack: Pack | undefined }) {
   const { t } = useBoot();
   const rows = [
     { icon: <Zap className="h-5 w-5" />, title: t('instant'), text: t('delivery_instant_d') },
@@ -151,7 +151,7 @@ function Details({ text, pack }: { text: string; pack: Pack | undefined }) {
   );
 }
 
-function BuyPanel({ pack, title }: { pack: Pack; title: string }) {
+export function BuyPanel({ pack, title }: { pack: Pack; title: string }) {
   const { boot, t, money } = useBoot();
   const nav = useNavigate();
   const qc = useQueryClient();

@@ -3,6 +3,7 @@ import { show, tr } from '../context';
 import { buildMainMenu, visibleMenu } from '../ui';
 import { escapeHtml, raw } from '../../lib/i18n';
 import { button } from '../../lib/telegram';
+import { regionChoices } from '../../lib/markets';
 import { adminHomeRow } from '../adminHome';
 
 /** Welcome screen + main menu. */
@@ -38,6 +39,17 @@ export async function showLanguagePicker(ctx: BotContext): Promise<void> {
     button({ text: 'English', fallbackEmoji: '🇬🇧', data: 'lang:en', style: 'primary' }, em),
     button({ text: 'العربية', fallbackEmoji: '🇸🇾', data: 'lang:ar', style: 'primary' }, em),
   ]]);
+}
+
+/** Region choice of a new customer when markets share the main bot (button mkt:<slug>). */
+export async function showRegionPicker(ctx: BotContext): Promise<void> {
+  const { s, em, user } = ctx.st;
+  const rows = regionChoices(s).map((m) => [button({
+    text: (user.lang === 'ar' ? m.name_ar || m.name_en : m.name_en) || m.slug,
+    data: `mkt:${m.slug}`,
+    style: 'primary',
+  }, em)]);
+  await show(ctx, tr(ctx, 'region_pick'), rows);
 }
 
 /** "Join to continue" screen. */

@@ -17,7 +17,7 @@ export function langFromCode(code: string | undefined, fallback: Lang): Lang {
 
 /** Load the user, creating it on first contact. Names/last_seen are refreshed at most every 5 minutes. */
 /** `market`: the market a new customer joins (the bot they started, docs/MARKETS.md). */
-export async function getOrCreateUser(env: Env, from: TgFrom, defaultLang: Lang, market = 'global'): Promise<{ user: UserRow; isNew: boolean }> {
+export async function getOrCreateUser(env: Env, from: TgFrom, defaultLang: Lang, market = 'global', marketChosen = true): Promise<{ user: UserRow; isNew: boolean }> {
   const existing = must(await db(env).from('users').select('*').eq('id', from.id).maybeSingle(), 'user get') as UserRow | null;
   if (existing) {
     const stale = Date.now() - new Date(existing.last_seen_at).getTime() > 5 * 60_000;
@@ -42,6 +42,8 @@ export async function getOrCreateUser(env: Env, from: TgFrom, defaultLang: Lang,
     last_name: from.last_name ?? null,
     lang: langFromCode(from.language_code, defaultLang),
     market,
+    // a new customer of the main bot picks their region first when markets share it
+    ...(marketChosen ? {} : { market_chosen: false }),
   };
   const res = await db(env).from('users').insert(row).select('*').single();
   if (res.error) {
@@ -50,6 +52,16 @@ export async function getOrCreateUser(env: Env, from: TgFrom, defaultLang: Lang,
     return { user: again, isNew: false };
   }
   return { user: res.data as UserRow, isNew: true };
+}
+
+/**
+ * A new customer of the main bot picks their region (markets sharing the main bot). Only the
+ * first pick counts: later the market changes only by an admin (docs/MARKETS.md rule 4).
+ */
+export async function chooseUserMarket(env: Env, userId: number, market: string): Promise<boolean> {
+  const rows = must(await db(env).from('users').update({ market, market_chosen: true })
+    .eq('id', userId).eq('market_chosen', false).select('id'), 'user market') as unknown[];
+  return rows.length > 0;
 }
 
 export async function getUser(env: Env, id: number): Promise<UserRow | null> {

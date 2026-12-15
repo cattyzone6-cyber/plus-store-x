@@ -1,6 +1,6 @@
 import type { BotContext } from './context';
 import { answer, getAdmin, plain, setState, tr } from './context';
-import { showForceJoin, showHome, showLanguagePicker } from './handlers/home';
+import { showForceJoin, showHome, showLanguagePicker, showRegionPicker } from './handlers/home';
 import { onToggleAlerts, onToggleNotifyMe, showCategory, showGroup, showPriceList, showProduct, showShop } from './handlers/shop';
 import {
   askCustomQty, askPromo, cancelCheckout, chooseQuantity, onInputOption, onInputText, onPromoText, onQtyText,
@@ -24,7 +24,9 @@ import { onAdminNav, showAdminHome } from './adminHome';
 import { checkForceJoin } from './forceJoin';
 import { rpc } from '../lib/db';
 import { notifyUser } from '../services/notify';
-import { getUser } from '../services/users';
+import { chooseUserMarket, getUser } from '../services/users';
+import { DEFAULT_MARKET, marketOfUpdate, needsRegionPick, regionChoices } from '../lib/markets';
+import { rememberUserMarket } from '../lib/telegram';
 import { t } from '../lib/i18n';
 import type { DepositMethod, Lang } from '../types';
 
@@ -122,6 +124,7 @@ export async function onCallback(ctx: BotContext, data: string, botUsername: str
     case 'lang':
       if (a === 'en' || a === 'ar') return onSetLanguage(ctx, a as Lang, () => afterLanguage(ctx, pendingLink));
       return showLanguagePicker(ctx);
+    case 'mkt': return onPickRegion(ctx, a, pendingLink);
     case 'fj': {
       const missing = await checkForceJoin(ctx, true);
       if (missing.length) return answer(ctx, plain(tr(ctx, 'force_join_not_yet')), true);
@@ -199,6 +202,10 @@ export function isDeepLink(payload: string): boolean {
  */
 async function afterLanguage(ctx: BotContext, pendingLink: string): Promise<void> {
   const { s } = ctx.st;
+  if (mustPickRegion(ctx) && !(await getAdmin(ctx))) {
+    if (pendingLink) await setState(ctx, { kind: 'pending_link', data: { payload: pendingLink } });
+    return showRegionPicker(ctx);
+  }
   if (s.force_join.enabled && !(await getAdmin(ctx))) {
     const missing = await checkForceJoin(ctx);
     if (missing.length) {
@@ -207,6 +214,30 @@ async function afterLanguage(ctx: BotContext, pendingLink: string): Promise<void
     }
   }
   return pendingLink ? openStartPayload(ctx, pendingLink) : showHome(ctx);
+}
+
+/** A new customer of the main bot who has not picked a region yet (markets sharing it). */
+function mustPickRegion(ctx: BotContext): boolean {
+  const { s, user, market } = ctx.st;
+  return user.market_chosen === false && market.slug === DEFAULT_MARKET && needsRegionPick(s);
+}
+
+/** mkt:<slug> — the region pick of a new customer; then the join gate / home / remembered link. */
+async function onPickRegion(ctx: BotContext, slug: string, pendingLink: string): Promise<void> {
+  const { s, env, user } = ctx.st;
+  const m = regionChoices(s).find((x) => x.slug === slug);
+  if (!m || user.market_chosen !== false) {
+    await answer(ctx);
+    return pendingLink ? openStartPayload(ctx, pendingLink) : showHome(ctx);
+  }
+  if (await chooseUserMarket(env, user.id, m.slug)) {
+    rememberUserMarket(user.id, m.slug);
+    user.market = m.slug;
+    user.market_chosen = true;
+    ctx.st.market = marketOfUpdate(s, DEFAULT_MARKET, m.slug);
+  }
+  await answer(ctx, plain(tr(ctx, 'region_set', { market: (user.lang === 'ar' ? m.name_ar || m.name_en : m.name_en) || m.slug })));
+  return afterLanguage(ctx, pendingLink);
 }
 
 /** Deep links from the landing page, channel posts and alerts. */
@@ -270,4 +301,4 @@ export async function onMessage(ctx: BotContext): Promise<void> {
   }
 }
 
-export { showForceJoin, showLanguagePicker };
+export { showForceJoin, showLanguagePicker, showRegionPicker };

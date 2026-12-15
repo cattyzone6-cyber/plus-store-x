@@ -4,7 +4,8 @@ import type { Context as HonoContext } from 'hono';
 import type { AppCtx, Env } from '../env';
 import type { BotContext } from './context';
 import { answer, getAdmin, lang, plain, setState, tr } from './context';
-import { attachReferral, isDeepLink, onCallback, onCommand, onMessage, showForceJoin, showLanguagePicker } from './router';
+import { attachReferral, isDeepLink, onCallback, onCommand, onMessage, showForceJoin, showLanguagePicker, showRegionPicker } from './router';
+import { isLinkPayload } from '../web/accounts';
 import { checkForceJoin } from './forceJoin';
 import { getSettings } from '../lib/settings';
 import { getEmojiResolver } from '../lib/emoji';
@@ -15,7 +16,7 @@ import { adminByTelegramId, notifyAdminsLater } from '../services/notify';
 import { floodLimiter, floodReply } from './flood';
 import { onInlineQuery } from './handlers/search';
 import { button } from '../lib/telegram';
-import { DEFAULT_MARKET, getMarket, marketBotLink, marketBotToken, marketEnv, marketList, marketWebhookSecret, multiMarket } from '../lib/markets';
+import { DEFAULT_MARKET, getMarket, marketBotLink, marketBotToken, marketEnv, marketList, marketOfUpdate, marketWebhookSecret, multiMarket, needsRegionPick, usesMainBot } from '../lib/markets';
 
 // Per-request data keyed by the update object (isolates serve requests concurrently,
 // so nothing request-specific may live in module scope).
@@ -83,12 +84,16 @@ function install(bot: Bot<BotContext>): void {
     }
 
     const s = s0;
-    const market = getMarket(s, req.market);
+    const botMarket = getMarket(s, req.market);
     // flood control: over the limit, drop the update (admins exempt; looked up only then)
     const flood = floodLimiter.check(ctx.from.id, s.bot.flood_limit);
     if (flood !== 'ok' && !(await adminByTelegramId(env, ctx.from.id).catch(() => null))) return floodReply(ctx, flood, s);
     const em = await getEmojiResolver(env, s);
-    const { user, isNew } = await getOrCreateUser(env, ctx.from, market.default_lang || s.bot.default_lang, market.slug);
+    // in the main bot, a new customer picks their region when other markets share it
+    const pick = botMarket.slug === DEFAULT_MARKET && needsRegionPick(s);
+    const { user, isNew } = await getOrCreateUser(env, ctx.from, botMarket.default_lang || s.bot.default_lang, botMarket.slug, !pick);
+    // a customer of a market without its own bot shops here in their market (prices, currency, methods)
+    const market = marketOfUpdate(s, botMarket.slug, user.market);
     ctx.st = { app, env, s, em, user, market, isNewUser: isNew, answered: false };
 
     if (isNew && s.notifications.events.new_user) {
@@ -129,7 +134,7 @@ function install(bot: Bot<BotContext>): void {
     if (home !== ctx.st.market.slug && multiMarket(s) && !(await getAdmin(ctx))) {
       const theirs = getMarket(s, home);
       const name = lang(ctx) === 'ar' ? theirs.name_ar || theirs.name_en : theirs.name_en;
-      const link = marketBotLink(theirs);
+      const link = marketBotLink(s, theirs);
       if (ctx.callbackQuery) await answer(ctx);
       return void (await ctx.reply(tr(ctx, link ? 'market_other_bot' : 'market_other_bot_nolink', { market: name }), {
         parse_mode: 'HTML',
@@ -152,7 +157,19 @@ function install(bot: Bot<BotContext>): void {
       return showLanguagePicker(ctx);
     }
 
-    if (s.force_join.enabled && data !== 'fj' && !data.startsWith('lang:') && !(await getAdmin(ctx))) {
+    // markets sharing the main bot: a new customer picks their region once (after the language);
+    // a website sign-in code takes the region of the site instead (web/accounts.ts confirmLink)
+    if (user.market_chosen === false && !data.startsWith('lang:') && !data.startsWith('mkt:') && !data.startsWith('wl')
+      && ctx.st.market.slug === DEFAULT_MARKET && needsRegionPick(s) && !(await getAdmin(ctx))) {
+      const m = /^\/start(?:@\w+)?\s+(\S+)/.exec(text);
+      if (!(m && isLinkPayload(m[1]))) {
+        if (m) await attachReferral(ctx, m[1]);
+        if (m && isDeepLink(m[1])) await setState(ctx, { kind: 'pending_link', data: { payload: m[1] } });
+        return showRegionPicker(ctx);
+      }
+    }
+
+    if (s.force_join.enabled && data !== 'fj' && !data.startsWith('lang:') && !data.startsWith('mkt:') && !(await getAdmin(ctx))) {
       const m = /^\/start(?:@\w+)?\s+(\S+)/.exec(text);
       if (m) await attachReferral(ctx, m[1]);
       const missing = await checkForceJoin(ctx);
@@ -185,7 +202,9 @@ export async function handleTelegramWebhook(c: HonoContext<{ Bindings: Env }>, m
   let token = env.TELEGRAM_BOT_TOKEN;
   if (marketSlug !== DEFAULT_MARKET) {
     const s = await getSettings(env);
-    if (!marketList(s).some((m) => m.slug === marketSlug)) return c.text('Not found', 404);
+    const m = marketList(s).find((x) => x.slug === marketSlug);
+    // a market that uses the main bot has no webhook of its own
+    if (!m || usesMainBot(m)) return c.text('Not found', 404);
     token = (await marketBotToken(env, marketSlug)) ?? '';
     if (!token) return c.text('Not found', 404);
   }

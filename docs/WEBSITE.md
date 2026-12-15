@@ -66,3 +66,15 @@ The store also sells on the web, with the same catalog, wallet and orders as the
 6. `npm run build`, then deploy.
 
 Local development: run `npm run dev` (the worker) and `npm run dev:store`. The store dev server proxies `/api` to the worker. A store host is needed for the API to answer, so add `localhost` to a market's hosts on a dev database only.
+
+## A store's own theme
+
+One store can look different without touching the shared code. On that store's own branch, put files in
+`store/src/theme/override/`, with the same paths as under `store/src/` (for example
+`theme/override/pages/Home.tsx` replaces `pages/Home.tsx`). The build (`storeTheme()` in `store/vite.config.ts`)
+uses an override wherever the standard file is imported; inside an override, `@base/...` still reaches the
+standard file, so a theme can reuse parts such as `BuyPanel` from `@base/pages/Product`.
+
+- `main` has no override folder, so merging `main` into a store's branch never conflicts with its theme.
+- A theme changes the look only. Products, names, pictures, prices and store text still come from the
+  database (admin), and checkout, wallet and sign-in stay the standard ones.

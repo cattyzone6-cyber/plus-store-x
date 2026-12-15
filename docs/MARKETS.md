@@ -11,10 +11,14 @@ Turn it on in the admin panel → Settings → Markets.
 
 1. **A market** has its own name, Telegram bot, web addresses, price rule and payment methods.
    The default market is always `global`; it uses the store's main bot (`TELEGRAM_BOT_TOKEN`).
-2. **Each market has its own bot.** The Syria bot is a second bot made with @BotFather. Its token is saved
-   (encrypted) in Settings → Markets and its webhook is `/webhook/telegram/<market>`.
+2. **A market has its own bot, or shares the main bot.** Its own bot is a second bot made with @BotFather; its
+   token is saved (encrypted) in Settings → Markets and its webhook is `/webhook/telegram/<market>`.
+   With **Use the main bot** on, it has no bot or webhook of its own: its customers shop in the main bot, at
+   their market's prices, currency and payment methods.
 3. **A customer belongs to exactly one market**, chosen when they sign up:
-   - in Telegram, by the bot they start first (Syria bot → `sy`);
+   - in Telegram, by the bot they start first (Syria bot → `sy`). When markets share the main bot, a new
+     customer of the main bot picks their region once (after the language), unless they came from a store
+     site's "sign in with Telegram" code, which gives them that site's region;
    - on the website (phase 3), by the region they pick at sign-up, defaulting to the market of the site they are on.
 4. **The market is sticky.** A Syria customer who opens the Global bot (or the Global site) is sent to the
    Syria bot (or site). Only an admin can move a customer to another market (Admin → Users).
@@ -38,10 +42,10 @@ Turn it on in the admin panel → Settings → Markets.
 
 | | Global (`global`) | Syria (`sy`) |
 |---|---|---|
-| Bot | the current bot | a new bot from @BotFather |
+| Bot | the current bot | the same bot (**Use the main bot**), or a new bot from @BotFather |
 | Website | `plustorex.store` | `sy.plustorex.store` |
 | Price | normal price | normal price + Syria markup, per-product overrides |
-| Prices shown in | USDT | SYP |
+| Prices shown in | USD | USD (SYP can be chosen) |
 | Payment | Binance, Bybit, USDT / USDC | ShamCash in SYP or USD (through the `sham.ghawi.app` gateway), Binance, Bybit, USDT / USDC |
 | ShamCash rate | – | 157 SYP per 1 USD (Payments → ShamCash) |
 
@@ -68,9 +72,10 @@ Turn it on in the admin panel → Settings → Markets.
 
 ## Setting up a new market (checklist)
 
-1. Create the bot with @BotFather and copy its token.
-2. Admin → Settings → Markets: turn markets on, add the market (slug e.g. `sy`), paste the bot token,
-   set the markup, **Prices shown in** and the allowed payment methods, then press **Set webhook** for it.
+1. Own bot only: create the bot with @BotFather and copy its token.
+2. Admin → Settings → Markets: turn markets on, add the market (slug e.g. `sy`), set the markup,
+   **Prices shown in** and the allowed payment methods. Either keep **Use the main bot** on (nothing else to
+   set up), or turn it off, paste the bot token and press **Set webhook** for it.
 3. Optional: per-product prices or hiding in the product editor (Markets box).
 4. Move existing customers who belong there: Admin → Users → the customer → Market.
 
@@ -78,7 +83,10 @@ Turn it on in the admin panel → Settings → Markets.
 
 - Settings section `markets` (`src/lib/settings.ts`), helpers in `src/lib/markets.ts`.
 - Columns: `users.market`, `orders.market`, `deposits.market`, `products.market_prices`
-  (migration `20261214000001_markets.sql`).
+  (migration `20261214000001_markets.sql`); `users.market_chosen` (false until a new main-bot customer
+  picked a region, migration `20261217000001_market_choice.sql`).
+- Shared main bot: `MarketConfig.main_bot`; `usesMainBot`, `regionChoices`, `marketOfUpdate` (the market an
+  update is served in) in `src/lib/markets.ts`; the picker is `showRegionPicker` (button `mkt:<slug>`).
 - Pricing: `priceProduct(..., { market })` in `src/services/pricing.ts` (`applyMarketPrice`).
 - Bot: `/webhook/telegram/:market` in `src/index.ts`; `handleTelegramWebhook` builds a market env whose
   `TELEGRAM_BOT_TOKEN` is that market's bot, so everything inside an update replies through the right bot.

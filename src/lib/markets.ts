@@ -1,7 +1,7 @@
 import type { Env } from '../env';
 import type { ProductRow, UserRow } from '../types';
 import type { AppSettings, MarketConfig } from './settings';
-import { getSecret } from './settings';
+import { getSecret, getSettings, peekSettings } from './settings';
 import { applyRounding, fmtMoney, round2, type DisplayCurrency } from './money';
 
 // Markets (docs/MARKETS.md): regions with their own bot, prices and payment methods.
@@ -35,6 +35,32 @@ export function getMarket(s: AppSettings, slug: string | null | undefined): Mark
 
 export function userMarket(s: AppSettings, user: Pick<UserRow, 'market'> | null | undefined): MarketConfig {
   return getMarket(s, user?.market);
+}
+
+/** A market served by the main bot: 'global', and markets set to use it instead of a bot of their own. */
+export function usesMainBot(m: Pick<MarketConfig, 'slug' | 'main_bot'>): boolean {
+  return m.slug === DEFAULT_MARKET || !!m.main_bot;
+}
+
+/** Regions a new customer of the main bot can pick from ('global' first); one = nothing to pick. */
+export function regionChoices(s: AppSettings): MarketConfig[] {
+  return marketList(s).filter((m) => usesMainBot(m) && (m.active !== false || m.slug === DEFAULT_MARKET));
+}
+
+export function needsRegionPick(s: AppSettings): boolean {
+  return regionChoices(s).length > 1;
+}
+
+/**
+ * The market an update is served in: the bot's own market, except that in the main bot a customer
+ * of a market without its own bot shops in their market (its prices, currency, payment methods).
+ */
+export function marketOfUpdate(s: AppSettings, botMarket: string, userMarketSlug: string | null | undefined): MarketConfig {
+  if (botMarket === DEFAULT_MARKET && userMarketSlug && userMarketSlug !== DEFAULT_MARKET) {
+    const m = marketList(s).find((x) => x.slug === userMarketSlug);
+    if (m && usesMainBot(m)) return m;
+  }
+  return getMarket(s, botMarket);
 }
 
 /** Website hostname → market (phase 3). Unknown hosts open 'global'. */
@@ -134,6 +160,8 @@ export function marketBotSecretKey(slug: string): `market:${string}:bot_token` {
 export async function marketBotToken(env: Env, slug: string): Promise<string | null> {
   if (!slug || slug === DEFAULT_MARKET) return baseBotToken(env);
   if (!MARKET_SLUG.test(slug)) return null;
+  const s = peekSettings() ?? (await getSettings(env));
+  if ((s.markets?.list ?? []).some((m) => m.slug === slug && m.main_bot)) return baseBotToken(env);
   return getSecret(env, marketBotSecretKey(slug));
 }
 
@@ -167,8 +195,9 @@ export function envMarket(env: Env): string | null {
 }
 
 /** "Open the Syria bot" link for a market (null when its bot username is not set). */
-export function marketBotLink(m: MarketConfig, start?: string): string | null {
-  const u = (m.bot_username ?? '').replace(/^@/, '').trim();
+export function marketBotLink(s: AppSettings, m: MarketConfig, start?: string): string | null {
+  const main = getMarket(s, DEFAULT_MARKET).bot_username || s.brand.bot_username;
+  const u = ((usesMainBot(m) ? main : m.bot_username) ?? '').replace(/^@/, '').trim();
   if (!/^\w{4,40}$/.test(u)) return null;
   return `https://t.me/${u}${start ? `?start=${encodeURIComponent(start)}` : ''}`;
 }
