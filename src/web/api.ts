@@ -25,6 +25,11 @@ import { botUsernameOf, cleanHost, homeSiteFor, marketSiteUrl, storeHosts, store
 import {
   endSession, LANG_COOKIE, peekPending, sessionUser, setPending, startSession, takePending, verifyTelegramLogin,
 } from './session';
+import {
+  AuthError, authUserFromToken, createLink, customerForAuth, emailRecover, emailResend, emailSignIn, emailSignUp,
+  LINK_PREFIX, LINK_TTL_S, normEmail, pollLink, setPassword, validEmail, validPassword,
+} from './accounts';
+import { isWebOnlyId } from '../lib/telegram';
 
 // JSON API of the store website (the React app in store/). Mounted at /api/store on every
 // host, but it only answers on a store host (a market's site): the host decides the market
@@ -177,6 +182,9 @@ storeApi.get('/boot', async (c) => {
       id: user.id,
       name: [user.first_name, user.last_name].filter(Boolean).join(' ') || (user.username ? `@${user.username}` : String(user.id)),
       username: user.username,
+      email: user.email ?? null,
+      /** false: an email-only account that can connect Telegram */
+      telegram: !isWebOnlyId(user.id),
       balance: Number(user.balance),
       balance_label: moneyFor(s, market)(user.balance),
     } : null,
@@ -243,6 +251,146 @@ storeApi.post('/auth/region', async (c) => {
 storeApi.post('/auth/logout', async (c) => {
   await endSession(c as unknown as Context<{ Bindings: Env }>, c.get('s'));
   return c.json({ ok: true });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Email sign-up / sign-in (Supabase Auth) — src/web/accounts.ts
+// ─────────────────────────────────────────────────────────────────────────────
+
+const authFail = (c: C, e: unknown) => {
+  if (e instanceof AuthError) {
+    const status = e.status === 429 ? 429 : e.status === 503 ? 503 : 400;
+    return fail(c, status, e.code, textOr(c, `web_${e.code.toLowerCase()}`, text(c, 'web_auth_failed')));
+  }
+  throw e;
+};
+
+/** Where email links land: this site's /auth/callback. */
+const callbackUrl = (c: C) => `https://${cleanHost(new URL(c.req.url).hostname)}/auth/callback`;
+
+/** Sign the browser in as `user` (email login) and say where to go. */
+async function signInAs(c: C, user: UserRow) {
+  if (user.is_banned) return fail(c, 403, 'BANNED', text(c, 'web_banned'));
+  await startSession(c as unknown as Context<{ Bindings: Env }>, c.get('s'), user.id);
+  const here = storeMarketForHost(c.get('s'), new URL(c.req.url).hostname);
+  const home = homeSiteFor(c.get('s'), user);
+  return c.json({ ok: true, status: 'signed_in', redirect: home && userMarket(c.get('s'), user).slug !== here?.slug ? home : null });
+}
+
+const newCustomerMarket = (c: C) => storeMarketForHost(c.get('s'), new URL(c.req.url).hostname)!.slug;
+
+storeApi.post('/auth/email/signup', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { email?: string; password?: string; name?: string };
+  const email = normEmail(body.email);
+  if (!validEmail(email)) return fail(c, 400, 'AUTH_BAD_EMAIL', text(c, 'web_auth_bad_email'));
+  if (!validPassword(body.password)) return fail(c, 400, 'AUTH_WEAK_PASSWORD', text(c, 'web_auth_weak_password'));
+  try {
+    const res = await emailSignUp(c.env, email, body.password, String(body.name ?? '').trim().slice(0, 64), callbackUrl(c));
+    if (res.confirm || !res.user) return c.json({ ok: true, status: 'confirm_email' });
+    return signInAs(c, await customerForAuth(c.env, res.user, c.get('lang'), newCustomerMarket(c)));
+  } catch (e) {
+    return authFail(c, e);
+  }
+});
+
+storeApi.post('/auth/email/signin', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { email?: string; password?: string };
+  const email = normEmail(body.email);
+  if (!validEmail(email) || typeof body.password !== 'string' || !body.password) return fail(c, 400, 'AUTH_BAD_LOGIN', text(c, 'web_auth_bad_login'));
+  try {
+    const auth = await emailSignIn(c.env, email, body.password.slice(0, 200));
+    return signInAs(c, await customerForAuth(c.env, auth, c.get('lang'), newCustomerMarket(c)));
+  } catch (e) {
+    return authFail(c, e);
+  }
+});
+
+/** Always "sent": whether an address has an account is not told. */
+storeApi.post('/auth/email/recover', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { email?: string };
+  const email = normEmail(body.email);
+  if (!validEmail(email)) return fail(c, 400, 'AUTH_BAD_EMAIL', text(c, 'web_auth_bad_email'));
+  try {
+    await emailRecover(c.env, email, callbackUrl(c));
+  } catch (e) {
+    if (e instanceof AuthError && (e.code === 'AUTH_RATE_LIMIT' || e.code === 'AUTH_UNAVAILABLE')) return authFail(c, e);
+  }
+  return c.json({ ok: true });
+});
+
+storeApi.post('/auth/email/resend', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { email?: string };
+  const email = normEmail(body.email);
+  if (!validEmail(email)) return fail(c, 400, 'AUTH_BAD_EMAIL', text(c, 'web_auth_bad_email'));
+  try {
+    await emailResend(c.env, email, callbackUrl(c));
+  } catch (e) {
+    if (e instanceof AuthError && (e.code === 'AUTH_RATE_LIMIT' || e.code === 'AUTH_UNAVAILABLE')) return authFail(c, e);
+  }
+  return c.json({ ok: true });
+});
+
+/** The confirmation link landed on /auth/callback with an access token: sign in. */
+storeApi.post('/auth/email/session', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { access_token?: string };
+  try {
+    const auth = await authUserFromToken(c.env, String(body.access_token ?? ''));
+    return signInAs(c, await customerForAuth(c.env, auth, c.get('lang'), newCustomerMarket(c)));
+  } catch (e) {
+    return authFail(c, e);
+  }
+});
+
+/** A password-reset link: set the new password, then sign in. */
+storeApi.post('/auth/email/password', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { access_token?: string; password?: string };
+  if (!validPassword(body.password)) return fail(c, 400, 'AUTH_WEAK_PASSWORD', text(c, 'web_auth_weak_password'));
+  try {
+    const token = String(body.access_token ?? '');
+    await authUserFromToken(c.env, token);
+    const auth = await setPassword(c.env, token, body.password);
+    return signInAs(c, await customerForAuth(c.env, auth, c.get('lang'), newCustomerMarket(c)));
+  } catch (e) {
+    return authFail(c, e);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Telegram through the bot: sign in, or connect Telegram to an email account
+// ─────────────────────────────────────────────────────────────────────────────
+
+const TG_POLL_COOKIE = 'boti_tg';
+
+storeApi.post('/auth/telegram/start', async (c) => {
+  const s = c.get('s');
+  const body = await c.req.json().catch(() => ({})) as { kind?: string };
+  const kind = body.kind === 'link' ? 'link' : 'login';
+  const user = c.get('user');
+  const here = storeMarketForHost(s, new URL(c.req.url).hostname)!;
+  if (kind === 'link' && (!user || !isWebOnlyId(user.id))) return fail(c, 400, 'LINK_NOT_NEEDED', text(c, 'web_tg_already_linked'));
+  // the bot of the customer's market (a new visitor: this site's market)
+  const market = user ? userMarket(s, user) : here;
+  const bot = botUsernameOf(s, market);
+  if (!bot) return fail(c, 503, 'LOGIN_UNAVAILABLE', text(c, 'web_login_unavailable'));
+  const { code, poll } = await createLink(c.env, kind, { userId: kind === 'link' ? user!.id : undefined, market: market.slug });
+  setCookie(c, TG_POLL_COOKIE, poll, { path: '/api/store/auth/telegram', httpOnly: true, secure: true, sameSite: 'Lax', maxAge: LINK_TTL_S });
+  return c.json({ ok: true, url: `https://t.me/${bot}?start=${LINK_PREFIX}${code}`, expires_in: LINK_TTL_S });
+});
+
+storeApi.get('/auth/telegram/poll', async (c) => {
+  const poll = getCookie(c, TG_POLL_COOKIE) ?? '';
+  const res = await pollLink(c.env, poll);
+  if (res.state !== 'done') return c.json({ ok: true, state: res.state });
+  setCookie(c, TG_POLL_COOKIE, '', { path: '/api/store/auth/telegram', httpOnly: true, secure: true, sameSite: 'Lax', maxAge: 0 });
+  if (res.kind === 'link') {
+    // the merge moved this browser's session to the Telegram account
+    return c.json({ ok: true, state: 'done', kind: 'link', redirect: null });
+  }
+  const user = await getUser(c.env, res.telegramId);
+  if (!user) return fail(c, 401, 'LOGIN_EXPIRED', text(c, 'web_login_expired'));
+  const out = await signInAs(c, user);
+  const data = await out.clone().json() as Record<string, unknown>;
+  return c.json({ ...data, state: data.ok ? 'done' : 'failed', kind: 'login' }, out.status as 200);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

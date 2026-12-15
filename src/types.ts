@@ -4,7 +4,11 @@ export type Lang = 'en' | 'ar';
 export type ButtonStyle = 'default' | 'primary' | 'success' | 'danger';
 
 export interface UserRow {
+  /** Telegram user id; email-only website customers have ids <= -5e15 (isWebOnlyId) */
   id: number;
+  /** Supabase Auth user of the customer's website email login (migration 20261216000001) */
+  auth_user_id?: string | null;
+  email?: string | null;
   /** market slug (docs/MARKETS.md); 'global' when markets are off */
   market?: string;
   username: string | null;

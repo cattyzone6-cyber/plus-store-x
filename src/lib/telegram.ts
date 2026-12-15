@@ -34,6 +34,20 @@ export class TelegramError extends Error {
   }
 }
 
+/**
+ * Customers who signed up on the website with an email and have not connected Telegram get ids
+ * from -5e15 down (migration 20261216000001): Telegram never uses them (chat ids fit in 52 bits).
+ * Nothing is ever sent to them; a send fails like one to a user who blocked the bot.
+ */
+export const WEB_USER_ID_MAX = -5_000_000_000_000_000;
+export const isWebOnlyId = (id: unknown): boolean => {
+  const n = typeof id === 'number' ? id : typeof id === 'string' && /^-?\d+$/.test(id) ? Number(id) : NaN;
+  return Number.isFinite(n) && n <= WEB_USER_ID_MAX;
+};
+function refuseWebOnly(method: string, chatId: unknown): void {
+  if (isWebOnlyId(chatId)) throw new TelegramError(method, 403, 'Forbidden: website customer without Telegram');
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Markets: a customer has only started the bot of their own market, so a message
 // sent outside an update (cron, admin panel, webhooks) goes through that bot.
@@ -84,6 +98,7 @@ export async function botTokenFor(env: Env, chatId: unknown): Promise<string> {
 
 async function rawTg<T>(token: string, method: string, params: Record<string, unknown> | FormData): Promise<T> {
   const form = params instanceof FormData;
+  refuseWebOnly(method, form ? params.get('chat_id') : params.chat_id);
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: 'POST',
     headers: form ? undefined : { 'content-type': 'application/json' },
@@ -160,6 +175,7 @@ export async function sendFileAcrossBots(
 const crossBotFiles = new Map<string, { id: string; photo: boolean }>();
 
 export async function tg<T = unknown>(env: Env, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  refuseWebOnly(method, params.chat_id);
   const token = await botTokenFor(env, params.chat_id);
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: 'POST',
@@ -205,6 +221,7 @@ export function sendPhoto(env: Env, chatId: number | string, photo: string, capt
 
 /** Send a text file (e.g. "Download as TXT"). */
 export async function sendTextDocument(env: Env, chatId: number | string, filename: string, content: string, captionHtml?: string) {
+  refuseWebOnly('sendDocument', chatId);
   const form = new FormData();
   form.append('chat_id', String(chatId));
   form.append('document', new Blob([content], { type: 'text/plain' }), filename);

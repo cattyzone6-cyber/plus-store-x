@@ -7,7 +7,7 @@ import { Home } from './pages/Home';
 import { CategoryPage } from './pages/Category';
 import { GroupPage, ProductPage } from './pages/Product';
 import { SearchPage } from './pages/Search';
-import { LoginPage, RegionPage } from './pages/Login';
+import { AuthCallbackPage, LoginPage, RegionPage } from './pages/Login';
 import { AccountPage } from './pages/Account';
 import { OrderPage } from './pages/Order';
 import { TopUpPage } from './pages/TopUp';
@@ -41,6 +41,7 @@ export function App() {
         <Route path="/search" element={<SearchPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/welcome" element={<RegionPage />} />
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
         <Route path="/account" element={<Private><AccountPage /></Private>} />
         <Route path="/orders/:code" element={<Private><OrderPage /></Private>} />
         <Route path="/topup" element={<Private><TopUpPage /></Private>} />

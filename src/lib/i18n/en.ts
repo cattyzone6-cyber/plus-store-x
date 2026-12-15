@@ -388,7 +388,7 @@ export const en = {
   alert_notify_me: '{e:bell} <b>Good news!</b>\n\n{emoji} <b>{name}</b> is back in stock.\n{e:price} Price: <b>{price}</b>',
 
   // store website (server messages; the site's own UI texts live in store/src/i18n.ts)
-  web_sign_in_needed: 'Please sign in with Telegram first.',
+  web_sign_in_needed: 'Please sign in first.',
   web_wrong_market: 'Your account belongs to the {market} store. Taking you there…',
   web_login_unavailable: 'Sign-in is not set up for this site yet.',
   web_login_invalid: 'Telegram sign-in could not be confirmed. Please try again.',
@@ -419,4 +419,29 @@ export const en = {
   web_dep_rejected: 'Rejected',
   web_dep_cancelled: 'Cancelled',
   web_dep_failed: 'Failed',
+  // website sign-in / connect through the bot (src/bot/handlers/webLink.ts)
+  weblink_login_ask: '🌐 <b>Sign in to the website?</b>\n\nTap Confirm to sign in to the store in the browser where you pressed “Continue with Telegram”.\n\n⚠️ Only confirm if you did that yourself just now. If someone sent you this link, tap Cancel.',
+  weblink_link_ask: '🔗 <b>Connect Telegram to your website account?</b>\n\nEmail: <b>{email}</b>\n\nYour wallet, orders and top-ups from both will be joined into one account, and that email can sign in to it.\n\n⚠️ Only confirm if this is your email.',
+  btn_weblink_login: '✅ Confirm sign-in',
+  btn_weblink_link: '✅ Connect',
+  btn_weblink_cancel: 'Cancel',
+  weblink_signed_in: '✅ Done. Go back to the website: you are signed in.',
+  weblink_linked: '✅ Telegram is connected. Go back to the website: your accounts are now one, and you will get order messages here.',
+  weblink_cancelled: 'Cancelled. Nothing was changed.',
+  weblink_expired: '⌛ This link has expired or was already used. Start again on the website.',
+  weblink_already: 'This Telegram account is already connected to an email. Sign in on the website with that email, or with Telegram.',
+  weblink_failed: 'Something went wrong. Please try again from the website.',
+  // website email accounts (src/web/accounts.ts)
+  web_auth_failed: 'That did not work. Please try again.',
+  web_auth_bad_email: 'Please enter a valid email address.',
+  web_auth_weak_password: 'Use a password of at least 8 characters.',
+  web_auth_bad_login: 'Wrong email or password.',
+  web_auth_not_confirmed: 'Please confirm your email first: open the link we sent you.',
+  web_auth_email_taken: 'This email already has an account. Sign in instead.',
+  web_auth_rate_limit: 'Too many tries. Please wait a few minutes.',
+  web_auth_signup_off: 'Sign-up with email is not open right now.',
+  web_auth_unavailable: 'Email sign-in is not available right now.',
+  web_auth_link_expired: 'This link has expired. Please ask for a new one.',
+  web_auth_same_password: 'Choose a different password from your old one.',
+  web_tg_already_linked: 'Your account is already connected to Telegram.',
 } as const;

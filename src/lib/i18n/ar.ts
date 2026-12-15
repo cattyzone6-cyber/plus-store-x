@@ -389,7 +389,7 @@ export const ar: Partial<Record<keyof typeof en, string>> & Record<string, strin
   alert_notify_me: '{e:bell} <b>خبر سار!</b>\n\n{emoji} <b>{name}</b> توفر من جديد.\n{e:price} السعر: <b>{price}</b>',
 
   // موقع المتجر
-  web_sign_in_needed: 'سجّل الدخول عبر تيليجرام أولاً.',
+  web_sign_in_needed: 'سجّل الدخول أولاً.',
   web_wrong_market: 'حسابك يتبع متجر {market}. ننقلك إليه…',
   web_login_unavailable: 'تسجيل الدخول غير مفعّل لهذا الموقع بعد.',
   web_login_invalid: 'تعذّر تأكيد تسجيل الدخول عبر تيليجرام. حاول مرة أخرى.',
@@ -420,4 +420,29 @@ export const ar: Partial<Record<keyof typeof en, string>> & Record<string, strin
   web_dep_rejected: 'مرفوض',
   web_dep_cancelled: 'ملغي',
   web_dep_failed: 'فشل',
+  // website sign-in / connect through the bot (src/bot/handlers/webLink.ts)
+  weblink_login_ask: '🌐 <b>تسجيل الدخول إلى الموقع؟</b>\n\nاضغط تأكيد لتسجيل الدخول إلى المتجر في المتصفح الذي ضغطت فيه «المتابعة عبر تيليجرام».\n\n⚠️ أكّد فقط إذا فعلت ذلك بنفسك الآن. إذا أرسل لك أحدٌ هذا الرابط فاضغط إلغاء.',
+  weblink_link_ask: '🔗 <b>ربط تيليجرام بحسابك على الموقع؟</b>\n\nالبريد: <b>{email}</b>\n\nسيُدمج رصيدك وطلباتك وعمليات الشحن من الحسابين في حساب واحد، ويمكن لهذا البريد تسجيل الدخول إليه.\n\n⚠️ أكّد فقط إذا كان هذا بريدك.',
+  btn_weblink_login: '✅ تأكيد الدخول',
+  btn_weblink_link: '✅ ربط',
+  btn_weblink_cancel: 'إلغاء',
+  weblink_signed_in: '✅ تم. ارجع إلى الموقع: أنت مسجّل الدخول.',
+  weblink_linked: '✅ تم ربط تيليجرام. ارجع إلى الموقع: أصبح حسابك واحداً، وستصلك رسائل الطلبات هنا.',
+  weblink_cancelled: 'أُلغي. لم يتغيّر شيء.',
+  weblink_expired: '⌛ انتهت صلاحية هذا الرابط أو استُخدم من قبل. ابدأ من جديد على الموقع.',
+  weblink_already: 'حساب تيليجرام هذا مربوط ببريد آخر. سجّل الدخول على الموقع بذلك البريد أو عبر تيليجرام.',
+  weblink_failed: 'حدث خطأ. حاول مرة أخرى من الموقع.',
+  // website email accounts (src/web/accounts.ts)
+  web_auth_failed: 'لم ينجح ذلك. حاول مرة أخرى.',
+  web_auth_bad_email: 'أدخل بريداً إلكترونياً صحيحاً.',
+  web_auth_weak_password: 'استخدم كلمة مرور من 8 أحرف على الأقل.',
+  web_auth_bad_login: 'البريد أو كلمة المرور غير صحيحة.',
+  web_auth_not_confirmed: 'أكّد بريدك أولاً: افتح الرابط الذي أرسلناه لك.',
+  web_auth_email_taken: 'لهذا البريد حساب بالفعل. سجّل الدخول بدلاً من ذلك.',
+  web_auth_rate_limit: 'محاولات كثيرة. انتظر بضع دقائق.',
+  web_auth_signup_off: 'التسجيل بالبريد غير متاح حالياً.',
+  web_auth_unavailable: 'الدخول بالبريد غير متاح حالياً.',
+  web_auth_link_expired: 'انتهت صلاحية هذا الرابط. اطلب رابطاً جديداً.',
+  web_auth_same_password: 'اختر كلمة مرور مختلفة عن القديمة.',
+  web_tg_already_linked: 'حسابك مربوط بتيليجرام بالفعل.',
 };
