@@ -7,7 +7,7 @@
     "supabase": {
       "token_secret": "SUPABASE_TOKEN_CATTYZONE6",
       "db_password_secret": "SUPABASE_DB_PASSWORD_CATTYZONE6",
-      "mode": "check"
+      "mode": "apply"
     }
   }
 ]
