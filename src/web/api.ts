@@ -163,6 +163,13 @@ storeApi.get('/boot', async (c) => {
       channel: httpUrl(s.brand.channel_url),
       landing: httpUrl(s.website.landing_url),
     },
+    // the store's own words from admin → Settings → Landing page (also on the bot landing page)
+    hero: {
+      title: (lang === 'ar' ? s.landing.title_ar || s.landing.title_en : s.landing.title_en || s.landing.title_ar) || null,
+      subtitle: (lang === 'ar' ? s.landing.subtitle_ar || s.landing.subtitle_en : s.landing.subtitle_en || s.landing.subtitle_ar) || null,
+      features: (s.landing.features ?? []).map((f) => ({ icon: f.icon || '', title: (lang === 'ar' ? f.title_ar || f.title_en : f.title_en || f.title_ar) || '' }))
+        .filter((f) => f.title).slice(0, 4),
+    },
     market: {
       slug: market.slug,
       name: loc(market, 'name', lang),

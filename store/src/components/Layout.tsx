@@ -7,7 +7,7 @@ import { useBoot } from '../lib/boot';
 import { Notice } from './ui';
 import { POLICY_PAGES } from '../pages/Policy';
 
-function LangSwitch() {
+export function LangSwitch() {
   const { lang } = useBoot();
   const qc = useQueryClient();
   const toggle = async () => {
@@ -54,7 +54,7 @@ export function SearchBox({ className = '', autoFocus = false, big = false }: { 
   );
 }
 
-function BottomNav() {
+export function BottomNav() {
   const { boot, t } = useBoot();
   const item = (to: string, icon: ReactNode, label: string, end = false, highlight = true) => (
     <NavLink to={to} end={end} className={({ isActive }) =>

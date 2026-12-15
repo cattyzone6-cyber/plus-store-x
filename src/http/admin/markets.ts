@@ -28,6 +28,7 @@ const marketSchema = z.object({
   default_lang: z.enum(['en', 'ar', '']).default(''),
   active: z.boolean().default(true),
   display_currency: z.enum(['USD', 'USDT', 'SYP']).default('USD'),
+  main_bot: z.boolean().default(false),
 });
 
 function baseOf(s: Awaited<ReturnType<typeof getSettings>>, req: Request): string {
@@ -38,8 +39,10 @@ function webhookPath(slug: string): string {
   return slug === DEFAULT_MARKET ? '/webhook/telegram' : `/webhook/telegram/${slug}`;
 }
 
-/** Bot env of a market, or a 409 when its token is not saved yet. */
-async function botEnvOf(env: AdminEnv['Bindings'], slug: string) {
+/** Bot env of a market, or a 409 when its token is not saved yet (or it uses the main bot). */
+async function botEnvOf(env: AdminEnv['Bindings'], s: Awaited<ReturnType<typeof getSettings>>, slug: string) {
+  // never point the main bot's webhook at a market path
+  if (slug !== DEFAULT_MARKET && (s.markets?.list ?? []).some((m) => m.slug === slug && m.main_bot)) fail(409, 'This market uses the main bot: it has no webhook of its own');
   const token = await marketBotToken(env, slug);
   if (!token) fail(409, 'Save this market\'s bot token first');
   return marketEnv(env, slug, token);
@@ -57,6 +60,9 @@ marketRoutes.get('/markets', async (c) => {
   })));
 
   const items = await Promise.all(list.map(async (m) => {
+    if (m.slug !== DEFAULT_MARKET && m.main_bot) {
+      return { ...m, token_set: false, token_masked: '', expected_webhook: '', bot: null, webhook: null, users: users.get(m.slug) ?? 0 };
+    }
     const token = await marketBotToken(c.env, m.slug).catch(() => null);
     let bot: Record<string, unknown> | null = null;
     let webhook: Record<string, unknown> | null = null;
@@ -111,7 +117,9 @@ marketRoutes.put('/markets/:slug/token', async (c) => {
   const slug = c.req.param('slug');
   if (slug === DEFAULT_MARKET || !MARKET_SLUG.test(slug)) fail(422, 'The global market uses TELEGRAM_BOT_TOKEN');
   const s = await getSettings(c.env, true);
-  if (!(s.markets?.list ?? []).some((m) => m.slug === slug)) fail(404, 'Save the market first');
+  const cur = (s.markets?.list ?? []).find((m) => m.slug === slug);
+  if (!cur) fail(404, 'Save the market first');
+  if (cur.main_bot) fail(409, 'This market uses the main bot: turn that off to give it its own bot');
   const b = await body(c, z.object({ token: z.string().trim().max(100).nullable() }));
   if (!b.token) {
     await setSecret(c.env, marketBotSecretKey(slug), null);
@@ -137,7 +145,7 @@ marketRoutes.post('/markets/:slug/webhook', async (c) => {
   if (!MARKET_SLUG.test(slug)) fail(404, 'Unknown market');
   const s = await getSettings(c.env, true);
   if (slug !== DEFAULT_MARKET && !(s.markets?.list ?? []).some((m) => m.slug === slug)) fail(404, 'Unknown market');
-  const env = await botEnvOf(c.env, slug);
+  const env = await botEnvOf(c.env, s, slug);
   const url = `${baseOf(s, c.req.raw)}${webhookPath(slug)}`;
   await tg(env, 'setWebhook', {
     url,
@@ -155,7 +163,7 @@ marketRoutes.delete('/markets/:slug/webhook', async (c) => {
   requireOwner(c);
   const slug = c.req.param('slug');
   if (!MARKET_SLUG.test(slug)) fail(404, 'Unknown market');
-  await tg(await botEnvOf(c.env, slug), 'deleteWebhook', { drop_pending_updates: false });
+  await tg(await botEnvOf(c.env, await getSettings(c.env, true), slug), 'deleteWebhook', { drop_pending_updates: false });
   await log(c, 'markets.webhook.delete', 'settings', slug);
   return c.json({ ok: true });
 });

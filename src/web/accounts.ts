@@ -2,7 +2,8 @@ import type { Env } from '../env';
 import type { Lang, UserRow } from '../types';
 import { db, must } from '../lib/db';
 import { randomToken, sha256Hex } from '../lib/crypto';
-import { isWebOnlyId } from '../lib/telegram';
+import { isWebOnlyId, rememberUserMarket } from '../lib/telegram';
+import { MARKET_SLUG } from '../lib/markets';
 
 // Website accounts (docs/WEBSITE.md):
 //  - email + password through Supabase Auth (the same project; customers never get admin rights,
@@ -199,6 +200,13 @@ export async function confirmLink(env: Env, payload: string, telegramUser: UserR
     .update({ telegram_id: telegramUser.id, confirmed_at: new Date().toISOString() })
     .eq('code_hash', row.code_hash).is('confirmed_at', null).select('code_hash'), 'web link confirm') as unknown[];
   if (!claimed.length) throw new LinkError('LINK_EXPIRED');
+  // a new customer of the main bot who came from a store site takes that site's region (no region question)
+  if (telegramUser.market_chosen === false && row.market && MARKET_SLUG.test(row.market)) {
+    await db(env).from('users').update({ market: row.market, market_chosen: true }).eq('id', telegramUser.id).eq('market_chosen', false);
+    telegramUser.market = row.market;
+    rememberUserMarket(telegramUser.id, row.market);
+    telegramUser.market_chosen = true;
+  }
   if (row.kind === 'link') {
     const res = await db(env).rpc('merge_web_user', { p_from: row.user_id, p_into: telegramUser.id });
     if (res.error) {

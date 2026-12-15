@@ -95,6 +95,8 @@ export const ar: Partial<Record<keyof typeof en, string>> & Record<string, strin
   market_other_bot: '{e:info} حسابك تابع لمتجرنا <b>{market}</b>. يرجى استخدام البوت الخاص به للشراء والشحن ومتابعة طلباتك.',
   market_other_bot_nolink: '{e:info} حسابك تابع لمتجرنا <b>{market}</b>. تواصل مع الدعم لاستخدام هذا البوت.',
   btn_market_open_bot: 'افتح بوت {market}',
+  region_pick: '{e:language} <b>من أين تتسوق؟</b>\nالأسعار والعملة وطرق الدفع حسب منطقتك.',
+  region_set: 'المنطقة: {market}',
   market_closed: '{e:clock} هذا المتجر لا يستقبل عملاء جدد حالياً. يرجى التواصل مع الدعم.',
   feature_disabled: '{e:info} هذه الميزة غير متاحة حالياً.',
   state_cancelled: '{e:cancel} تم الإلغاء.',

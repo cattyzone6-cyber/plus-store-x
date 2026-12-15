@@ -325,6 +325,8 @@ export interface MarketConfig {
   active: boolean;
   /** how prices and balances are shown here: 'USDT', 'SYP' (at payments.shamcash.syp_per_usd) or 'USD' */
   display_currency?: DisplayCurrency;
+  /** no bot of its own: its customers shop in the main bot (new customers pick their region there) */
+  main_bot?: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {

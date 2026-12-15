@@ -94,6 +94,8 @@ export const en = {
   market_other_bot: '{e:info} Your account belongs to our <b>{market}</b> store. Please use its bot to shop, top up and see your orders.',
   market_other_bot_nolink: '{e:info} Your account belongs to our <b>{market}</b> store. Please contact support to use this bot.',
   btn_market_open_bot: 'Open the {market} bot',
+  region_pick: '{e:language} <b>Where are you shopping from?</b>\nPrices, currency and payment methods follow your region.',
+  region_set: 'Region: {market}',
   market_closed: '{e:clock} This store is not open for new customers yet. Please contact support.',
   feature_disabled: '{e:info} This feature is not available right now.',
   state_cancelled: '{e:cancel} Cancelled.',

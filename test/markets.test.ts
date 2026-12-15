@@ -19,8 +19,10 @@ vi.mock('../src/lib/db', async (orig) => {
 
 import { DEFAULT_SETTINGS, type AppSettings, type MarketConfig } from '../src/lib/settings';
 import {
-  applyMarketPrice, getMarket, marketAllowsMethod, marketEnv, marketForHost, marketList, marketWebhookSecret, multiMarket, userMarket,
+  applyMarketPrice, getMarket, marketAllowsMethod, marketBotLink, marketBotToken, marketEnv, marketForHost, marketList, marketOfUpdate, marketWebhookSecret, multiMarket,
+  needsRegionPick, regionChoices, userMarket,
 } from '../src/lib/markets';
+import { botUsernameOf } from '../src/web/hosts';
 import { applyRounding } from '../src/lib/money';
 import { buildOption, priceProduct } from '../src/services/pricing';
 import { enabledGateways } from '../src/payments';
@@ -156,5 +158,37 @@ describe('bot routing', () => {
     state.settings = settings(false);
     state.userMarket = 'sy';
     expect(await botTokenFor(env, 6001)).toBe('MAIN');
+  });
+});
+
+describe('a market on the main bot', () => {
+  const shared = (): AppSettings => {
+    const base = settings();
+    return { ...base, brand: { ...base.brand, bot_username: 'PlusStoreXbot' }, markets: { enabled: true, list: [GLOBAL, { ...SY, main_bot: true }] } } as AppSettings;
+  };
+
+  it('asks new customers of the main bot for their region', () => {
+    expect(needsRegionPick(settings())).toBe(false); // Syria has its own bot
+    expect(regionChoices(shared()).map((m) => m.slug)).toEqual(['global', 'sy']);
+    expect(needsRegionPick(shared())).toBe(true);
+    expect(needsRegionPick({ ...shared(), markets: { enabled: true, list: [GLOBAL, { ...SY, main_bot: true, active: false }] } } as AppSettings)).toBe(false);
+    expect(needsRegionPick({ ...shared(), markets: { ...shared().markets, enabled: false } } as AppSettings)).toBe(false);
+  });
+
+  it('serves a Syria customer in the main bot at Syria prices', () => {
+    expect(marketOfUpdate(shared(), 'global', 'sy').slug).toBe('sy');
+    expect(marketOfUpdate(shared(), 'global', 'global').slug).toBe('global');
+    expect(marketOfUpdate(settings(), 'global', 'sy').slug).toBe('global'); // own bot: sent to it instead
+  });
+
+  it('uses the main bot for sends, links and the website sign-in', async () => {
+    state.settings = shared();
+    state.secrets['market:sy:bot_token'] = 'OLD_SY';
+    expect(await marketBotToken(env, 'sy')).toBe('MAIN');
+    state.userMarket = 'sy';
+    expect(await botTokenFor(env, 7001)).toBe('MAIN');
+    const sy = getMarket(shared(), 'sy');
+    expect(marketBotLink(shared(), sy)).toBe('https://t.me/PlusStoreXbot');
+    expect(botUsernameOf(shared(), sy)).toBe('PlusStoreXbot');
   });
 });

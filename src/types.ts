@@ -6,6 +6,8 @@ export type ButtonStyle = 'default' | 'primary' | 'success' | 'danger';
 export interface UserRow {
   /** Telegram user id; email-only website customers have ids <= -5e15 (isWebOnlyId) */
   id: number;
+  /** false until a new customer of the main bot picked their region (markets sharing the main bot) */
+  market_chosen?: boolean;
   /** Supabase Auth user of the customer's website email login (migration 20261216000001) */
   auth_user_id?: string | null;
   email?: string | null;

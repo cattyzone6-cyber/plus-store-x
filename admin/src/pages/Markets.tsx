@@ -9,7 +9,7 @@ import { Badge, Button, Card, ErrorBox, Field, Input, Loading, NumberInput, Page
 
 interface Market {
   slug: string; name_en: string; name_ar: string; bot_username: string; hosts: string[];
-  markup_percent: number; markup_fixed: number; payment_methods: string[]; default_lang: '' | 'en' | 'ar'; active: boolean; display_currency?: 'USD' | 'USDT' | 'SYP';
+  markup_percent: number; markup_fixed: number; payment_methods: string[]; default_lang: '' | 'en' | 'ar'; active: boolean; display_currency?: 'USD' | 'USDT' | 'SYP'; main_bot?: boolean;
 }
 interface MarketItem extends Market {
   token_set: boolean; token_masked: string; expected_webhook: string; users: number;
@@ -26,12 +26,12 @@ const BUILT_IN = [
 ];
 
 function blank(): Market {
-  return { slug: '', name_en: '', name_ar: '', bot_username: '', hosts: [], markup_percent: 15, markup_fixed: 0, payment_methods: [], default_lang: 'ar', active: true, display_currency: 'SYP' };
+  return { slug: '', name_en: '', name_ar: '', bot_username: '', hosts: [], markup_percent: 15, markup_fixed: 0, payment_methods: [], default_lang: 'ar', active: true, display_currency: 'USD', main_bot: true };
 }
 
 function strip(m: MarketItem | Market): Market {
-  const { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency } = m;
-  return { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency: display_currency ?? 'USD' };
+  const { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency, main_bot } = m;
+  return { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency: display_currency ?? 'USD', main_bot: !!main_bot };
 }
 
 function BotBox({ m }: { m: MarketItem }) {
@@ -98,7 +98,7 @@ export default function Markets() {
     <>
       <PageHeader
         title={tx('Markets', 'الأسواق')}
-        sub={tx('Sell to several regions from one store: each market has its own bot, prices and payment methods. A customer belongs to one market.', 'بِع لعدة مناطق من متجر واحد: لكل سوق بوت وأسعار وطرق دفع خاصة. كل عميل يتبع سوقاً واحداً.')}
+        sub={tx('Sell to several regions from one store: each market has its own prices, currency and payment methods, and its own bot or the main bot. A customer belongs to one market.', 'بِع لعدة مناطق من متجر واحد: لكل سوق أسعار وعملة وطرق دفع خاصة، وبوت خاص أو البوت الرئيسي. كل عميل يتبع سوقاً واحداً.')}
         actions={<Button variant="primary" loading={busy === 'save'} onClick={() => void save()}><Save className="h-4 w-4" /> {tx('Save', 'حفظ')}</Button>}
       />
       <Card className="mb-4">
@@ -145,9 +145,17 @@ export default function Markets() {
                   </div>
                 </Field>
                 {!global && <div className="sm:col-span-2"><Switch checked={m.active} onChange={(v) => set(i, { active: v })} label={tx('Open to new customers', 'مفتوح للعملاء الجدد')} /></div>}
+                {!global && (
+                  <div className="space-y-1 sm:col-span-2">
+                    <Switch checked={!!m.main_bot} onChange={(v) => set(i, { main_bot: v })} label={tx('Use the main bot (no bot of its own)', 'استخدام البوت الرئيسي (بدون بوت خاص)')} />
+                    <div className="text-xs text-ink-400">{tx('New customers of the main bot choose their region once; customers from this market\'s website are put here automatically.', 'العملاء الجدد في البوت الرئيسي يختارون منطقتهم مرة واحدة؛ والقادمون من موقع هذا السوق يُضافون إليه تلقائياً.')}</div>
+                  </div>
+                )}
               </div>
               <div className="mt-3">
-                {item ? <BotBox m={item} /> : <div className="text-xs text-ink-400">{tx('Save to add this market\'s bot.', 'احفظ لإضافة بوت هذا السوق.')}</div>}
+                {!global && m.main_bot
+                  ? <div className="rounded-lg border border-ink-700 p-3 text-xs text-ink-400">{tx('Served by the main bot: nothing to set up here.', 'يُخدَم عبر البوت الرئيسي: لا يوجد ما يُضبط هنا.')}</div>
+                  : item ? <BotBox m={item} /> : <div className="text-xs text-ink-400">{tx('Save to add this market\'s bot.', 'احفظ لإضافة بوت هذا السوق.')}</div>}
               </div>
             </Card>
           );
