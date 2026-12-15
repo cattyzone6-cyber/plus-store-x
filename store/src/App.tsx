@@ -46,7 +46,7 @@ export function App() {
         <Route path="/terms" element={<PolicyPage key="terms" slug="terms" />} />
         <Route path="/privacy" element={<PolicyPage key="privacy" slug="privacy" />} />
         <Route path="/refund" element={<PolicyPage key="refund" slug="refund" />} />
-        <Route path="/account" element={<Private><AccountPage /></Private>} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="/orders/:code" element={<Private><OrderPage /></Private>} />
         <Route path="/topup" element={<Private><TopUpPage /></Private>} />
         <Route path="/topup/:id" element={<Private><DepositPage /></Private>} />

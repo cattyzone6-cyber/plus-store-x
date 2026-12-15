@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, LogOut, Plus, Receipt, Send, Wallet } from 'lucide-react';
 import { api, DEPOSIT_OPEN, ORDER_OPEN, type Deposit, type Order } from '../lib/api';
@@ -44,7 +44,15 @@ function Empty({ text, action }: { text: string; action?: React.ReactNode }) {
   );
 }
 
+/** The account page; a guest is sent to sign in (a store theme may show guests its own page). */
 export function AccountPage() {
+  const { boot } = useBoot();
+  if (!boot.user) return <Navigate to="/login?next=%2Faccount" replace />;
+  return <AccountBody />;
+}
+
+/** The signed-in account page. `extra`: more sections above the bot / sign-out row (store themes). */
+export function AccountBody({ extra }: { extra?: ReactNode } = {}) {
   const { boot, t, lang, money } = useBoot();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -163,6 +171,8 @@ export function AccountPage() {
             ) : <Empty text={t('account_no_topups')} />
         )}
       </section>
+
+      {extra}
 
       <div className="flex flex-wrap gap-2 border-t border-line pt-6">
         {a?.bot_link && <a href={a.bot_link} target="_blank" rel="noreferrer" className="btn-outline"><Send className="h-4 w-4" /> {t('account_bot')}</a>}
