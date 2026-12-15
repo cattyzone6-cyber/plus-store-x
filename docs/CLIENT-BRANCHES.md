@@ -93,6 +93,47 @@ To ship the same release to every client, repeat the merge for each `client/*` b
 6. **First sync.** Push the client branch, or run **Actions → Sync client repo → Run workflow** with the branch name.
 7. The client follows [SETUP-OWNER.md](SETUP-OWNER.md) (Supabase, Cloudflare, secrets, first login).
 
+## Database migrations from here
+
+Normally the client's own repo runs new migrations ("Database migrations" action, with Supabase secrets in *their* repo).
+When you manage the client yourself, run them from this repo instead, before their code is mirrored:
+
+1. **Secrets in `GH-ZX/boti`** (Settings → Secrets and variables → Actions), from the Supabase account that owns the client's project:
+   - `SUPABASE_TOKEN_<NAME>`: an access token from https://supabase.com/dashboard/account/tokens
+   - `SUPABASE_DB_PASSWORD_<NAME>`: that project's database password
+
+   ```bash
+   gh secret set SUPABASE_TOKEN_<NAME> -R GH-ZX/boti
+   ```
+
+   ```bash
+   gh secret set SUPABASE_DB_PASSWORD_<NAME> -R GH-ZX/boti
+   ```
+
+   Each command asks for the value without showing it.
+
+2. **The client's entry** in `clients.json` gets a `supabase` block. The project is taken from `SUPABASE_URL` in the client branch's `wrangler.jsonc`.
+
+   ```json
+   "supabase": {
+     "token_secret": "SUPABASE_TOKEN_OWNER1",
+     "db_password_secret": "SUPABASE_DB_PASSWORD_OWNER1",
+     "mode": "check"
+   }
+   ```
+
+3. **Start with `check`.** Run **Actions → Sync client repo → Run workflow** with the branch. The *migrate* job's log shows:
+   - the migration history (what is recorded as applied);
+   - what `apply` would run;
+   - for databases set up by hand, which migrations' tables, columns, functions and indexes already exist.
+4. **Record what was run by hand.** If migrations already exist in the database but are not recorded, run the workflow again with
+   **mark_applied** set to their versions (e.g. `20261021000001 20261021000002`). This only writes the history; nothing is run.
+   Migrations without markers (constraint or data changes) need a look at the SQL.
+5. **Switch to `apply`** in `clients.json` (or choose *apply* for one manual run). From then on every sync applies new migrations
+   first, and a failed migration stops that sync so the code that needs it is not deployed.
+
+The client's own "Database migrations" action keeps skipping while their repo has no Supabase secrets. That is expected.
+
 ## Removing a client
 
 Delete their entry from `clients.json`, delete the `DEPLOY_KEY_<NAME>` secret, and ask them to remove the deploy key. Their repo keeps the last version that was mirrored.
