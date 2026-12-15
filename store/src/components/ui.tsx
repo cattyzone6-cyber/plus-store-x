@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Check, CircleAlert, Copy, PackageSearch, X } from 'lucide-react';
 import { ApiError } from '../lib/api';
 import { useBoot } from '../lib/boot';
+import { nameArt } from '../lib/nameArt';
 
 // ─── feedback ────────────────────────────────────────────────────────────────
 
@@ -146,35 +147,36 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 
 // ─── product art ─────────────────────────────────────────────────────────────
 
-function hueOf(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return h % 360;
-}
-
 /**
- * The picture of a product, or — when it has none — a cover in a colour of its own with its
- * emoji (or first letter) on a glass tile, so a catalog without photos still looks finished.
+ * The picture of a product, or — when it has none — one made from its name: the brand word
+ * on a dark tile in a soft colour of its own, with a slow light drift (index.css .name-art).
+ * `emoji` is no longer drawn (kept so callers need no change).
  */
-export function Cover({ image, emoji, name, size = 'md', className = '' }: {
-  image: string | null; emoji: string | null; name: string; size?: 'sm' | 'md' | 'lg'; className?: string;
+export function Cover({ image, name, size = 'md', className = '', letter = false }: {
+  image: string | null; emoji?: string | null; name: string; size?: 'sm' | 'md' | 'lg'; className?: string;
+  /** one big letter instead of the word (where the name is already written next to it) */
+  letter?: boolean;
 }) {
   const [broken, setBroken] = useState(false);
   if (image && !broken) {
     return <img src={image} alt={name} loading="lazy" decoding="async" onError={() => setBroken(true)} className={`h-full w-full object-cover ${className}`} />;
   }
-  const h = hueOf(name);
-  const tile = { sm: 'h-8 w-8 rounded-lg text-lg', md: 'h-16 w-16 rounded-2xl text-4xl', lg: 'h-24 w-24 rounded-[28px] text-6xl' }[size];
+  return <NameArtTile name={name} size={size} className={`${letter ? 'name-art-letter ' : ''}${className}`} />;
+}
+
+function NameArtTile({ name, size, className }: { name: string; size: 'sm' | 'md' | 'lg'; className: string }) {
+  const art = nameArt(name);
+  // the word is drawn in an SVG so it always fits the tile, whatever its size
+  const len = Math.max(Array.from(art.word).length, 3);
+  const fs = Math.min(30, Math.round(168 / len));
+  const showRest = size !== 'sm' && !!art.rest;
   return (
-    <div className={`relative grid h-full w-full place-items-center overflow-hidden ${className}`}
-      style={{
-        background: `radial-gradient(120% 90% at 0% 0%, hsl(${h} 45% 30% / .9), transparent 62%),
-          radial-gradient(90% 80% at 100% 100%, rgb(var(--accent) / .14), transparent 60%),
-          linear-gradient(155deg, hsl(${h} 28% 17%), rgb(21 19 16))`,
-      }}>
-      <div className={`relative grid place-items-center ${size === 'sm' ? '' : 'border border-white/10 bg-white/[.06] shadow-[inset_0_1px_0_rgb(255_255_255/.12),0_20px_40px_-20px_rgb(0_0_0/.8)] backdrop-blur-md'} ${tile}`}>
-        <span className="leading-none">{emoji || <span className="font-display font-bold text-ink">{(name.trim()[0] ?? '•').toUpperCase()}</span>}</span>
-      </div>
+    <div role="img" aria-label={name} className={`name-art ${className}`} style={{ '--h': art.hue } as CSSProperties}>
+      <svg className="name-art-word" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <text x="50" y={showRest ? 47 : 50} textAnchor="middle" dominantBaseline="central" fontSize={fs} fontWeight="800" letterSpacing="-0.5">{art.word}</text>
+        {showRest && <text className="name-art-rest" x="50" y={47 + fs * 0.62 + 6} textAnchor="middle" dominantBaseline="central" fontSize={Math.min(11, fs * 0.5)} fontWeight="600">{art.rest}</text>}
+      </svg>
+      <span className="name-art-initial" aria-hidden="true">{art.initial}</span>
     </div>
   );
 }
