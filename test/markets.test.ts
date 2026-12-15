@@ -154,6 +154,15 @@ describe('bot routing', () => {
     expect(await botTokenFor(marketEnv(env, 'sy', 'SYTOKEN', 777), 5002)).toBe('MAIN');
   });
 
+  it('calls without a chat (getMe, setWebhook, commands) go to the Env\'s own bot', async () => {
+    // a Syria Env must never reach the main bot here: setWebhook would take the main bot away from Global
+    expect(await botTokenFor(marketEnv(env, 'sy', 'SYTOKEN'), undefined)).toBe('SYTOKEN');
+    expect(await botTokenFor(marketEnv(env, 'sy', 'SYTOKEN', 777), null)).toBe('SYTOKEN');
+    expect(await botTokenFor(env, undefined)).toBe('MAIN');
+    // channels by @username still go through the main bot
+    expect(await botTokenFor(marketEnv(env, 'sy', 'SYTOKEN'), '@plusstorex')).toBe('MAIN');
+  });
+
   it('uses the main bot when markets are off', async () => {
     state.settings = settings(false);
     state.userMarket = 'sy';

@@ -16,6 +16,13 @@ export const marketRoutes = new Hono<AdminEnv>();
 
 const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'inline_query'];
 
+type BotMe = { id: number; username?: string };
+
+/** The main bot's Telegram id (a market token must never be the main bot under another string). */
+async function mainBotId(env: AdminEnv['Bindings']): Promise<number | null> {
+  return (await tg<BotMe>(env, 'getMe').catch(() => null))?.id ?? null;
+}
+
 const marketSchema = z.object({
   slug: z.string().regex(MARKET_SLUG, 'Slug: lowercase letters, digits and -'),
   name_en: z.string().trim().min(1).max(60),
@@ -128,8 +135,9 @@ marketRoutes.put('/markets/:slug/token', async (c) => {
   }
   if (!/^\d{5,15}:[\w-]{30,60}$/.test(b.token)) fail(422, 'This does not look like a bot token from @BotFather');
   if (b.token === c.env.TELEGRAM_BOT_TOKEN) fail(422, 'This is the main bot: each market needs its own bot');
-  const me = await tg<{ username?: string }>(marketEnv(c.env, slug, b.token), 'getMe').catch(() => null);
+  const me = await tg<BotMe>(marketEnv(c.env, slug, b.token), 'getMe').catch(() => null);
   if (!me?.username) fail(422, 'Telegram rejected this token');
+  if (me.id === (await mainBotId(c.env))) fail(422, 'This is the main bot: each market needs its own bot');
   await setSecret(c.env, marketBotSecretKey(slug), b.token);
   // remember the bot's username for "open the Syria bot" links
   const list = (s.markets.list ?? []).map((m) => (m.slug === slug ? { ...m, bot_username: me.username! } : m));
@@ -146,6 +154,9 @@ marketRoutes.post('/markets/:slug/webhook', async (c) => {
   const s = await getSettings(c.env, true);
   if (slug !== DEFAULT_MARKET && !(s.markets?.list ?? []).some((m) => m.slug === slug)) fail(404, 'Unknown market');
   const env = await botEnvOf(c.env, s, slug);
+  // a market's own bot only: pointing the main bot at a market path would take it away from Global
+  const me = await tg<BotMe>(env, 'getMe');
+  if (slug !== DEFAULT_MARKET && me.id === (await mainBotId(c.env))) fail(409, 'This market\'s saved token is the main bot: save the market\'s own bot token first');
   const url = `${baseOf(s, c.req.raw)}${webhookPath(slug)}`;
   await tg(env, 'setWebhook', {
     url,
@@ -155,7 +166,14 @@ marketRoutes.post('/markets/:slug/webhook', async (c) => {
     max_connections: 40,
   });
   await setupBotCommands(env).catch((e) => console.error('market commands failed', slug, e));
-  await log(c, 'markets.webhook', 'settings', slug, { url });
+  // keep the saved username (for "open the Syria bot" links) in step with the real bot
+  if (slug !== DEFAULT_MARKET && me.username) {
+    const list = s.markets.list ?? [];
+    if (list.some((m) => m.slug === slug && m.bot_username !== me.username)) {
+      await saveSettingsSection(c.env, 'markets', { ...s.markets, list: list.map((m) => (m.slug === slug ? { ...m, bot_username: me.username! } : m)) });
+    }
+  }
+  await log(c, 'markets.webhook', 'settings', slug, { url, bot: me.username });
   return c.json({ ok: true, webhook: await tg(env, 'getWebhookInfo') });
 });
 

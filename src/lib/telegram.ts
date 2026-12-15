@@ -87,8 +87,13 @@ export async function userBotToken(env: Env, userId: number): Promise<string> {
   }
 }
 
-/** Bot token for a send: the Env's own bot inside a market update, else the bot of the chat's market. */
+/**
+ * Bot token for a call. No chat (getMe, setWebhook, setMyCommands, getFile, answerCallbackQuery):
+ * the Env's own bot, so a market Env talks to the market's bot. With a chat: the Env's own bot inside
+ * a market update, else the bot of the chat's market.
+ */
 export async function botTokenFor(env: Env, chatId: unknown): Promise<string> {
+  if (chatId === undefined || chatId === null || chatId === '') return env.TELEGRAM_BOT_TOKEN;
   const id = typeof chatId === 'number' ? chatId : typeof chatId === 'string' && /^-?\d+$/.test(chatId) ? Number(chatId) : 0;
   // inside a market bot's update, the customer of that update is answered by that bot
   if (envMarket(env) && id !== 0 && id === envChatUser(env)) return env.TELEGRAM_BOT_TOKEN;
