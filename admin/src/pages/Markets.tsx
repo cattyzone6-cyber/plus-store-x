@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, KeyRound, Link2, Plus, Save, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
@@ -9,7 +10,7 @@ import { Badge, Button, Card, ErrorBox, Field, Input, Loading, NumberInput, Page
 
 interface Market {
   slug: string; name_en: string; name_ar: string; bot_username: string; hosts: string[];
-  markup_percent: number; markup_fixed: number; payment_methods: string[]; default_lang: '' | 'en' | 'ar'; active: boolean; display_currency?: 'USD' | 'USDT' | 'SYP'; main_bot?: boolean;
+  markup_percent: number; markup_fixed: number; payment_methods: string[]; default_lang: '' | 'en' | 'ar'; active: boolean; display_currency?: 'USD' | 'USDT' | 'SYP'; main_bot?: boolean; own_catalog?: boolean;
 }
 interface MarketItem extends Market {
   token_set: boolean; token_masked: string; expected_webhook: string; users: number;
@@ -30,8 +31,8 @@ function blank(): Market {
 }
 
 function strip(m: MarketItem | Market): Market {
-  const { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency, main_bot } = m;
-  return { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency: display_currency ?? 'USD', main_bot: !!main_bot };
+  const { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency, main_bot, own_catalog } = m;
+  return { slug, name_en, name_ar, bot_username, hosts, markup_percent, markup_fixed, payment_methods, default_lang, active, display_currency: display_currency ?? 'USD', main_bot: !!main_bot, own_catalog: !!own_catalog };
 }
 
 function BotBox({ m }: { m: MarketItem }) {
@@ -111,7 +112,7 @@ export default function Markets() {
           return (
             <Card
               key={i}
-              title={<span>{m.name_en || tx('New market', 'سوق جديد')} <code className="text-xs text-ink-400" dir="ltr">{m.slug}</code>{item ? <span className="ms-2 text-xs text-ink-400">{item.users} {tx('customers', 'عميل')}</span> : null}</span>}
+              title={<span>{m.name_en || tx('New market', 'سوق جديد')} <code className="text-xs text-ink-400" dir="ltr">{m.slug}</code>{item ? <Link to={`/users?market=${m.slug}`} className="ms-2 text-xs text-ink-400 underline-offset-2 hover:text-gold hover:underline">{item.users} {tx('customers', 'عميل')}</Link> : null}</span>}
               actions={!global && (!item || item.users === 0) ? <Button variant="ghost" onClick={() => setList((l) => l.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button> : undefined}
             >
               <div className="grid gap-3 sm:grid-cols-2">
@@ -144,6 +145,15 @@ export default function Markets() {
                     })}
                   </div>
                 </Field>
+                <div className="space-y-1 sm:col-span-2">
+                  <Switch checked={!!m.own_catalog} onChange={(v) => set(i, { own_catalog: v })} label={tx('Only products added to this market', 'فقط المنتجات المضافة لهذا السوق')} />
+                  <div className="text-xs text-ink-400">
+                    {m.own_catalog
+                      ? tx('Products show here only when marked "Sold here" (product editor, or select products → Markets). New products stay out until you add them.', 'تظهر المنتجات هنا فقط عند تحديد "يُباع هنا" (محرر المنتج، أو حدد المنتجات ← الأسواق). المنتجات الجديدة لا تظهر حتى تضيفها.')
+                      : tx('Every product shows here, except those hidden for this market.', 'كل المنتجات تظهر هنا، إلا المخفية لهذا السوق.')}
+                    {saved.has(m.slug) && <> <Link to={`/products?market=${m.slug}`} className="text-gold hover:underline">{tx('See its products', 'عرض منتجاته')}</Link></>}
+                  </div>
+                </div>
                 {!global && <div className="sm:col-span-2"><Switch checked={m.active} onChange={(v) => set(i, { active: v })} label={tx('Open to new customers', 'مفتوح للعملاء الجدد')} /></div>}
                 {!global && (
                   <div className="space-y-1 sm:col-span-2">

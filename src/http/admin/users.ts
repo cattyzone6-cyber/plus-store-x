@@ -28,6 +28,9 @@ userRoutes.get('/users', async (c) => {
   if (c.req.query('with_balance') === 'true') q = q.gt('balance', 0);
   const tag = c.req.query('tag')?.trim();
   if (tag) q = q.contains('tags', [tag]);
+  const market = c.req.query('market')?.trim();
+  if (market === 'all') q = q.eq('all_markets', true);
+  else if (market && /^[a-z0-9][a-z0-9-]{0,19}$/.test(market)) q = q.eq('market', market);
   const res = await q.range(from, to);
   return c.json({ ok: true, total: res.count ?? 0, page, limit, items: check(res) });
 });

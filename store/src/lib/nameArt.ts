@@ -47,5 +47,7 @@ export function nameArt(name: string): NameArt {
   const rest = words.slice(next).join(' ').slice(0, 22);
   const known = KNOWN.find(([re]) => re.test(clean));
   const hue = known ? known[1] : hash(word.toLowerCase()) % 360;
-  return { word, rest, initial: Array.from(word)[0]?.toUpperCase() ?? '•', hue };
+  // Arabic "ال" (the) is not the word: "التعليم" → ت, not an alif that reads like "I"
+  const letters = Array.from(/^ال\p{L}{2}/u.test(word) ? word.slice(2) : word);
+  return { word, rest, initial: letters[0]?.toUpperCase() ?? '•', hue };
 }

@@ -25,7 +25,8 @@ function levelText(ctx: BotContext, u: UserRow, discount: number): string {
 
 async function freshUser(ctx: BotContext): Promise<UserRow> {
   const u = (await getUser(ctx.st.env, ctx.st.user.id)) ?? ctx.st.user;
-  ctx.st.user = { ...ctx.st.user, ...u, state: ctx.st.user.state };
+  // keep the market this update shops in (an every-market customer on another market's bot)
+  ctx.st.user = { ...ctx.st.user, ...u, state: ctx.st.user.state, market: ctx.st.user.market };
   return u;
 }
 

@@ -16,7 +16,7 @@ import { adminByTelegramId, notifyAdminsLater } from '../services/notify';
 import { floodLimiter, floodReply } from './flood';
 import { onInlineQuery } from './handlers/search';
 import { button } from '../lib/telegram';
-import { DEFAULT_MARKET, getMarket, marketBotLink, marketBotToken, marketEnv, marketList, marketOfUpdate, marketWebhookSecret, multiMarket, needsRegionPick, usesMainBot } from '../lib/markets';
+import { DEFAULT_MARKET, asShopper, getMarket, marketBotLink, marketBotToken, marketEnv, marketList, marketOfUpdate, marketWebhookSecret, multiMarket, needsRegionPick, usesMainBot } from '../lib/markets';
 
 // Per-request data keyed by the update object (isolates serve requests concurrently,
 // so nothing request-specific may live in module scope).
@@ -92,9 +92,10 @@ function install(bot: Bot<BotContext>): void {
     // in the main bot, a new customer picks their region when other markets share it
     const pick = botMarket.slug === DEFAULT_MARKET && needsRegionPick(s);
     const { user, isNew } = await getOrCreateUser(env, ctx.from, botMarket.default_lang || s.bot.default_lang, botMarket.slug, !pick);
-    // a customer of a market without its own bot shops here in their market (prices, currency, methods)
-    const market = marketOfUpdate(s, botMarket.slug, user.market);
-    ctx.st = { app, env, s, em, user, market, isNewUser: isNew, answered: false };
+    // a customer of a market without its own bot shops here in their market (prices, currency, methods);
+    // a customer of every market shops in this bot's market
+    const market = user.all_markets && multiMarket(s) ? botMarket : marketOfUpdate(s, botMarket.slug, user.market);
+    ctx.st = { app, env, s, em, user: asShopper(s, user, market), market, isNewUser: isNew, answered: false };
 
     if (isNew && s.notifications.events.new_user) {
       const name = escapeHtml([ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '));

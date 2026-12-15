@@ -327,6 +327,8 @@ export interface MarketConfig {
   display_currency?: DisplayCurrency;
   /** no bot of its own: its customers shop in the main bot (new customers pick their region there) */
   main_bot?: boolean;
+  /** sells only the products listed for it (market_prices[slug].listed), not the whole catalog */
+  own_catalog?: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {

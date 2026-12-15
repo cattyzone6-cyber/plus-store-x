@@ -23,7 +23,7 @@ interface Product {
   is_active: boolean; is_featured: boolean; auto_sync_info: boolean; locked_fields: string[]; sold_count: number;
   delivery_note_en: string | null; delivery_note_ar: string | null;
   group_id: string | null; min_margin_percent: number | null; pinned: boolean;
-  market_prices?: Record<string, { price?: number | null; hidden?: boolean }>;
+  market_prices?: Record<string, { price?: number | null; hidden?: boolean; listed?: boolean }>;
   paused_reason: 'cost_jump' | 'below_margin' | null; pending_cost: number | null; cost_basis: number | null;
 }
 interface Source {
@@ -209,7 +209,7 @@ export default function ProductEditor() {
   const q = useApi<Detail>(`/products/${id}`);
   const cats = useApi<{ categories: { id: string; name_en: string }[] }>('/categories');
   const groups = useApi<{ groups: { id: string; name_en: string; category_id: string | null }[] }>('/groups');
-  const marketSettings = useApi<{ settings: { markets?: { enabled: boolean; list: { slug: string; name_en: string; markup_percent: number; markup_fixed: number }[] } } }>('/settings');
+  const marketSettings = useApi<{ settings: { markets?: { enabled: boolean; list: { slug: string; name_en: string; markup_percent: number; markup_fixed: number; own_catalog?: boolean }[] } } }>('/settings');
   const { run, busy } = useAction();
   const [tab, setTab] = useState<Tab>('info');
   const [f, setF] = useState<Product | null>(null);
@@ -363,22 +363,24 @@ export default function ProductEditor() {
           </Card>
           {marketSettings.data?.settings.markets?.enabled && (
             <Card title={tx('Price per market', 'السعر حسب السوق')} className="lg:col-span-2">
-              <p className="mb-3 text-xs text-ink-400">{tx('The price above is the Global price. Other markets add their markup, unless you set a price here. A price below cost + minimum margin is raised to it.', 'السعر أعلاه هو السعر العالمي. الأسواق الأخرى تضيف زيادتها إلا إذا حددت سعراً هنا. السعر الأقل من التكلفة + الحد الأدنى للربح يُرفع إليه.')}</p>
+              <p className="mb-3 text-xs text-ink-400">{tx('The price above is the Global price. Other markets add their markup, unless you set a price here. A price below cost + minimum margin is raised to it. Markets with their own catalog sell only the products marked "Sold here".', 'السعر أعلاه هو السعر العالمي. الأسواق الأخرى تضيف زيادتها إلا إذا حددت سعراً هنا. السعر الأقل من التكلفة + الحد الأدنى للربح يُرفع إليه. الأسواق ذات الكتالوج الخاص تبيع فقط المنتجات المحددة "يُباع هنا".')}</p>
               <div className="space-y-2">
                 {marketSettings.data.settings.markets.list.map((m) => {
                   const mp = f.market_prices?.[m.slug] ?? {};
-                  const put = (patch: { price?: number | null; hidden?: boolean }) => {
+                  const put = (patch: { price?: number | null; hidden?: boolean; listed?: boolean }) => {
                     const next = { ...mp, ...patch };
                     const others = Object.fromEntries(Object.entries(f.market_prices ?? {}).filter(([k]) => k !== m.slug));
-                    const keep = next.price != null || next.hidden;
-                    set('market_prices', keep ? { ...others, [m.slug]: { ...(next.price != null ? { price: next.price } : {}), ...(next.hidden ? { hidden: true } : {}) } } : others);
+                    const entry = { ...(next.price != null ? { price: next.price } : {}), ...(next.hidden ? { hidden: true } : {}), ...(next.listed ? { listed: true } : {}) };
+                    set('market_prices', Object.keys(entry).length ? { ...others, [m.slug]: entry } : others);
                   };
                   const auto = m.slug === 'global' ? tx('normal price', 'السعر الأساسي') : `+${m.markup_percent}%${m.markup_fixed ? ` +$${m.markup_fixed}` : ''}`;
                   return (
                     <div key={m.slug} className="flex flex-wrap items-center gap-3">
                       <span className="w-28 text-sm">{m.name_en} <code className="text-xs text-ink-400" dir="ltr">{m.slug}</code></span>
                       <NumberInput allowNull className="!w-32" placeholder={auto} value={mp.price ?? null} onChange={(v) => put({ price: v })} />
-                      <Switch checked={!!mp.hidden} onChange={(v) => put({ hidden: v })} label={tx('Hidden here', 'مخفي هنا')} />
+                      {m.own_catalog
+                        ? <Switch checked={!!mp.listed && !mp.hidden} onChange={(v) => put({ listed: v, hidden: false })} label={tx('Sold here', 'يُباع هنا')} />
+                        : <Switch checked={!!mp.hidden} onChange={(v) => put({ hidden: v })} label={tx('Hidden here', 'مخفي هنا')} />}
                     </div>
                   );
                 })}

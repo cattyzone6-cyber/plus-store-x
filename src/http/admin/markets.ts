@@ -36,6 +36,7 @@ const marketSchema = z.object({
   active: z.boolean().default(true),
   display_currency: z.enum(['USD', 'USDT', 'SYP']).default('USD'),
   main_bot: z.boolean().default(false),
+  own_catalog: z.boolean().default(false),
 });
 
 function baseOf(s: Awaited<ReturnType<typeof getSettings>>, req: Request): string {
@@ -193,12 +194,20 @@ marketRoutes.delete('/markets/:slug/webhook', async (c) => {
 marketRoutes.post('/users/:id/market', async (c) => {
   requireOwner(c);
   const id = Number(c.req.param('id'));
-  const b = await body(c, z.object({ market: z.string().regex(MARKET_SLUG), move_balance: z.boolean().optional() }));
+  const b = await body(c, z.object({ market: z.string().regex(MARKET_SLUG), move_balance: z.boolean().optional(), all_markets: z.boolean().optional() }));
   const s = await getSettings(c.env, true);
   if (getMarket(s, b.market).slug !== b.market) fail(422, 'Unknown market');
-  const u = check(await db(c.env).from('users').select('id,market,balance').eq('id', id).maybeSingle()) as { id: number; market: string | null; balance: number } | null;
+  const u = check(await db(c.env).from('users').select('id,market,balance,all_markets').eq('id', id).maybeSingle()) as { id: number; market: string | null; balance: number; all_markets?: boolean } | null;
   if (!u) fail(404, 'User not found');
-  if ((u.market || DEFAULT_MARKET) === b.market) return c.json({ ok: true, unchanged: true });
+  // "every market" on its own: no move, nothing about the wallet changes
+  if (b.all_markets !== undefined && !!u.all_markets !== b.all_markets) {
+    check(await db(c.env).from('users').update({ all_markets: b.all_markets }).eq('id', id));
+    await log(c, 'user.all_markets', 'user', id, { all_markets: b.all_markets });
+  }
+  if ((u.market || DEFAULT_MARKET) === b.market) {
+    const row = check(await db(c.env).from('users').select('*').eq('id', id).single());
+    return c.json({ ok: true, unchanged: b.all_markets === undefined || !!u.all_markets === b.all_markets, user: row });
+  }
   if (Number(u.balance) > 0 && !b.move_balance) fail(409, `This customer has $${Number(u.balance).toFixed(2)} in their wallet: confirm to move it with them`);
   const row = check(await db(c.env).from('users').update({ market: b.market }).eq('id', id).select('*').single());
   rememberUserMarket(id, b.market);

@@ -10,8 +10,38 @@ import { PausedNote, PriceTag, StockBadge } from '../components/catalog/PackList
 import type { Pack } from '../components/catalog/types';
 import { BulkMarkupButton } from '../components/catalog/BulkMarkup';
 
-type ProductListItem = Pack;
+type ProductListItem = Pack & { market_prices?: Record<string, { price?: number | null; hidden?: boolean; listed?: boolean }> | null };
 interface GroupOption { id: string; name_en: string; category_id: string | null }
+interface MarketOption { slug: string; name_en: string; own_catalog?: boolean }
+
+/** Markets this pack is sold in (docs/MARKETS.md): listed in own-catalog markets, not hidden in the others. */
+function soldIn(p: ProductListItem, markets: MarketOption[]): MarketOption[] {
+  return markets.filter((m) => {
+    const mp = p.market_prices?.[m.slug];
+    return !mp?.hidden && (!m.own_catalog || !!mp?.listed);
+  });
+}
+
+/** Bulk: sell the selected packs in a market, hide them there, or back to the market's default. */
+function MarketBulk({ ids, markets, onDone }: { ids: string[]; markets: MarketOption[]; onDone: () => void }) {
+  const tx = useTx();
+  const { run, busy } = useAction();
+  const [slug, setSlug] = useState(markets.find((m) => m.slug !== 'global')?.slug ?? markets[0]?.slug ?? '');
+  const go = async (mode: 'sell' | 'hide' | 'default') => {
+    const r = await run(mode, () => api('/products/bulk', { body: { ids, action: 'market', market: slug, market_mode: mode } }), { success: tx('Updated', 'تم التحديث'), invalidate: ['/products', '/groups', '/dashboard'] });
+    if (r) onDone();
+  };
+  const m = markets.find((x) => x.slug === slug);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-sm text-ink-300">{tx('Markets:', 'الأسواق:')}</span>
+      <Select className="!w-auto" value={slug} onChange={(e) => setSlug(e.target.value)} options={markets.map((x) => ({ value: x.slug, label: x.name_en }))} />
+      <Button size="sm" variant="primary" loading={busy === 'sell'} onClick={() => go('sell')}>{tx('Sell there', 'بيع هناك')}</Button>
+      <Button size="sm" loading={busy === 'hide'} onClick={() => go('hide')}>{tx('Hide there', 'إخفاء هناك')}</Button>
+      <Button size="sm" variant="ghost" loading={busy === 'default'} onClick={() => go('default')}>{m?.own_catalog ? tx('Remove from it', 'إزالة منه') : tx('Default', 'افتراضي')}</Button>
+    </div>
+  );
+}
 
 function NewProductDialog({ onClose, categories }: { onClose: () => void; categories: { id: string; name_en: string }[] }) {
   const tx = useTx();
@@ -52,7 +82,7 @@ function NewProductDialog({ onClose, categories }: { onClose: () => void; catego
 }
 
 /** Toolbar shown while packs are selected: move to a category or product (or a new one), show/hide, feature, delete. */
-function BulkBar({ ids, categories, groups, onDone }: { ids: string[]; categories: { id: string; name_en: string }[]; groups: GroupOption[]; onDone: () => void }) {
+function BulkBar({ ids, categories, groups, markets, onDone }: { ids: string[]; categories: { id: string; name_en: string }[]; groups: GroupOption[]; markets: MarketOption[]; onDone: () => void }) {
   const tx = useTx();
   const { run, busy } = useAction();
   const toast = useToast();
@@ -116,6 +146,7 @@ function BulkBar({ ids, categories, groups, onDone }: { ids: string[]; categorie
         <Button size="sm" variant="danger" loading={busy === 'delete'} onClick={remove}><Trash2 className="h-4 w-4" /> {tx('Delete', 'حذف')}</Button>
         <Button size="sm" variant="ghost" onClick={onDone} className="ms-auto"><X className="h-4 w-4" /> {tx('Clear', 'مسح')}</Button>
       </div>
+      {markets.length > 1 && <MarketBulk ids={ids} markets={markets} onDone={onDone} />}
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="flex gap-2">
           <Select className="min-w-0 flex-1" value={groupTarget} onChange={(e) => setGroupTarget(e.target.value)} options={[
@@ -172,9 +203,13 @@ export default function Products() {
   const active = params.get('active') ?? '';
   const group = params.get('group_id') ?? '';
   const paused = params.get('paused') ?? '';
+  const market = params.get('market') ?? '';
+  const marketOut = params.get('market_out') ?? '';
   const cats = useApi<{ categories: { id: string; name_en: string }[] }>('/categories');
   const groups = useApi<{ groups: GroupOption[] }>('/groups');
-  const list = useApi<Paged<ProductListItem>>(`/products${qs({ q, page, limit: 50, category_id: category, active, group_id: group, paused })}`);
+  const st = useApi<{ settings: { markets?: { enabled: boolean; list: MarketOption[] } } }>('/settings');
+  const markets = st.data?.settings.markets?.enabled && (st.data.settings.markets.list?.length ?? 0) > 1 ? st.data.settings.markets.list : [];
+  const list = useApi<Paged<ProductListItem>>(`/products${qs({ q, page, limit: 50, category_id: category, active, group_id: group, paused, market, market_out: marketOut })}`);
   const catName = (id: string | null) => cats.data?.categories.find((c) => c.id === id)?.name_en;
   const [sel, setSel] = useState<Set<string>>(new Set());
   const pageIds = list.data?.items.map((p) => p.id) ?? [];
@@ -190,6 +225,12 @@ export default function Products() {
       {p.pricing_mode === 'manual' && <Badge>{tx('fixed price', 'سعر ثابت')}</Badge>}
       {p.is_featured && <Badge tone="gold">{tx('featured', 'مميز')}</Badge>}
       {p.pinned && <Badge tone="gold">{tx('pinned', 'مثبّتة')}</Badge>}
+      {markets.length > 0 && (() => {
+        const inM = soldIn(p, markets);
+        return inM.length === 0
+          ? <Badge tone="red">{tx('in no market', 'في لا سوق')}</Badge>
+          : inM.length < markets.length ? inM.map((m) => <Badge key={m.slug} tone="blue">{m.name_en}</Badge>) : null;
+      })()}
     </>
   );
   const status = (p: ProductListItem) => (p.is_active ? <Badge tone="green">{tx('visible', 'ظاهر')}</Badge> : <Badge>{tx('hidden', 'مخفي')}</Badge>);
@@ -211,8 +252,16 @@ export default function Products() {
             <Select className="sm:max-w-[150px]" value={paused} onChange={(e) => setParam('paused', e.target.value)}
               options={[{ value: '', label: tx('Paused or not', 'موقوف أو لا') }, { value: '1', label: tx('Paused only', 'الموقوفة فقط') }]} />
           </div>
+          {markets.length > 0 && (
+            <Select className="sm:max-w-[200px]" value={market ? `${market}${marketOut ? ':out' : ''}` : ''}
+              onChange={(e) => { const [slug, out] = e.target.value.split(':'); const p = new URLSearchParams(params); if (slug) p.set('market', slug); else p.delete('market'); if (out) p.set('market_out', '1'); else p.delete('market_out'); setParams(p); setPage(1); }}
+              options={[{ value: '', label: tx('Any market', 'أي سوق') }, ...markets.flatMap((m) => [
+                { value: m.slug, label: tx(`Sold in ${m.name_en}`, `يُباع في ${m.name_en}`) },
+                { value: `${m.slug}:out`, label: tx(`Not in ${m.name_en}`, `ليس في ${m.name_en}`) },
+              ])]} />
+          )}
         </div>
-        {owner && sel.size > 0 && <BulkBar ids={[...sel]} categories={cats.data?.categories ?? []} groups={groups.data?.groups ?? []} onDone={() => setSel(new Set())} />}
+        {owner && sel.size > 0 && <BulkBar ids={[...sel]} categories={cats.data?.categories ?? []} groups={groups.data?.groups ?? []} markets={markets} onDone={() => setSel(new Set())} />}
         {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : (
           <>
             {/* phones: stacked cards */}

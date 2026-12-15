@@ -21,14 +21,22 @@ Turn it on in the admin panel → Settings → Markets.
      site's "sign in with Telegram" code, which gives them that site's region;
    - on the website (phase 3), by the region they pick at sign-up, defaulting to the market of the site they are on.
 4. **The market is sticky.** A Syria customer who opens the Global bot (or the Global site) is sent to the
-   Syria bot (or site). Only an admin can move a customer to another market (Admin → Users).
+   Syria bot (or site). Only an admin can move a customer to another market (Admin → Users → the customer → Region).
    Admins are never blocked: they can use every bot, and see the prices of their own market.
+   **Every market:** an admin can let one customer shop in every market (Region → *Can shop in every market*).
+   That customer uses any bot or site at **that** market's prices and payment methods. Their region stays
+   their home: messages outside a chat still come from its bot.
 5. **The wallet belongs to the customer's market.** Money paid in through Syria methods can only be spent at
    Syria prices, so nobody can top up with ShamCash and buy at Global prices. Because of that, moving a customer
-   with a balance to another market needs the admin to confirm it explicitly.
+   with a balance to another market needs the admin to confirm it explicitly. An every-market customer has one
+   wallet for all markets, so the admin confirms that too when they have a balance.
 6. **Prices.** Every product keeps its normal price (cost + markup, or a manual price). This is the **Global**
    price. Each other market adds its own markup on top (a % and/or a fixed amount, then the store's rounding).
    A product can also have a set price in a market, or be hidden there. Resellers keep their own price.
+   **Own catalog:** a market can sell only the products added to it (Markets → *Only products added to this
+   market*). Then a product shows there only when it is marked *Sold here* (product editor, or select products in
+   Packs → Markets → *Sell there*); new products stay out until added. Plus Store X: Syria sells only its own
+   hand-delivered products, Global sells the provider products.
 7. **Payment methods.** Each market lists the methods its customers may use (empty = every enabled method).
    The list is enforced by the server, not only hidden in the bot. Example: ShamCash only in Syria.
 8. **Records.** Every order and top-up stores its market, so sales, profit and deposits can be split by market.
@@ -76,8 +84,9 @@ Turn it on in the admin panel → Settings → Markets.
 2. Admin → Settings → Markets: turn markets on, add the market (slug e.g. `sy`), set the markup,
    **Prices shown in** and the allowed payment methods. Either keep **Use the main bot** on (nothing else to
    set up), or turn it off, paste the bot token and press **Set webhook** for it.
-3. Optional: per-product prices or hiding in the product editor (Markets box).
-4. Move existing customers who belong there: Admin → Users → the customer → Market.
+3. Optional: per-product prices or hiding in the product editor (Markets box). For a market with its own
+   catalog: Packs → filter *Not in <market>* → select → Markets → *Sell there*.
+4. Move existing customers who belong there: Admin → Users → the customer → Region.
 
 ## For the coder
 
@@ -88,6 +97,10 @@ Turn it on in the admin panel → Settings → Markets.
 - Shared main bot: `MarketConfig.main_bot`; `usesMainBot`, `regionChoices`, `marketOfUpdate` (the market an
   update is served in) in `src/lib/markets.ts`; the picker is `showRegionPicker` (button `mkt:<slug>`).
 - Pricing: `priceProduct(..., { market })` in `src/services/pricing.ts` (`applyMarketPrice`).
+- Own catalog: `MarketConfig.own_catalog` + `products.market_prices[slug].listed`, read by `hiddenInMarket`.
+- Every market: `users.all_markets` (migration `20261218000001_all_markets.sql`). The bot and the web API swap in
+  the market the customer shops in with `asShopper` / `shoppingMarket` (`src/lib/markets.ts`), so the rest of the
+  code keeps reading `user.market`. Never save that swapped-in user's `market` back to the database.
 - Bot: `/webhook/telegram/:market` in `src/index.ts`; `handleTelegramWebhook` builds a market env whose
   `TELEGRAM_BOT_TOKEN` is that market's bot, so everything inside an update replies through the right bot.
 - Out-of-chat sends: `tg()` (`src/lib/telegram.ts`) picks the bot of the customer's market by `chat_id`.

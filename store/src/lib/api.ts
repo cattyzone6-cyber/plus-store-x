@@ -107,6 +107,9 @@ export interface Pack {
   sold_out: boolean;
   stock: number | null;
   warranty_days: number;
+  /** delivered by the store's team, not right after payment */
+  manual?: boolean;
+  eta_minutes?: number | null;
   qty: { min: number; max: number; fixed: number | null };
   qty_discounts: { min_qty: number; percent: number }[];
   inputs: InputField[];
