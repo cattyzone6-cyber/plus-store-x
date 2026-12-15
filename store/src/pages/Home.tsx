@@ -1,61 +1,149 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ShieldCheck, Wallet, Zap } from 'lucide-react';
-import { api, type Category, type Tile } from '../lib/api';
+import { ArrowLeft, ArrowRight, ChevronDown, Headphones, Lock, ShieldCheck, Wallet, Zap } from 'lucide-react';
+import { api, type CatalogData, type Tile } from '../lib/api';
 import { useBoot } from '../lib/boot';
-import { TileGrid } from '../components/Tiles';
-import { Art, ErrorBox, PageLoading, SectionTitle } from '../components/ui';
+import { SearchBox } from '../components/Layout';
+import { TileGrid, TileRail, tileHref } from '../components/Tiles';
+import { Cover, ErrorBox, GridSkeleton, SectionHead, Skeleton } from '../components/ui';
+
+function HeroArt({ tiles }: { tiles: Tile[] }) {
+  const pick = tiles.slice(0, 4);
+  if (pick.length < 4) return null;
+  return (
+    <div className="relative hidden lg:block" aria-hidden>
+      <div className="pointer-events-none absolute inset-[10%] rounded-full bg-accent/10 blur-3xl" />
+      <div className="relative grid grid-cols-2 gap-4 ps-8">
+        {pick.map((x, i) => (
+          <Link key={x.id} to={tileHref(x)} tabIndex={-1}
+            className={`overflow-hidden rounded-[18px] border border-line bg-surface shadow-lift transition duration-300 hover:-translate-y-1 hover:border-accent/40 ${i % 2 ? 'translate-y-8' : ''}`}>
+            <div className="aspect-[16/10]"><Cover image={x.image} emoji={x.emoji} name={x.name} /></div>
+            <div className="flex items-center justify-between gap-2 px-4 py-3">
+              <div className="truncate text-sm font-semibold">{x.name}</div>
+              <div className="shrink-0 font-display text-sm font-bold tabular-nums text-accent">{x.price_label}</div>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Trust() {
+  const { t } = useBoot();
+  const items = [
+    { icon: <Zap className="h-5 w-5" />, text: t('instant') },
+    { icon: <ShieldCheck className="h-5 w-5" />, text: t('home_warranty') },
+    { icon: <Lock className="h-5 w-5" />, text: t('trust_secure') },
+    { icon: <Headphones className="h-5 w-5" />, text: t('trust_support') },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-x-4 border-y border-line sm:grid-cols-4">
+      {items.map((x) => (
+        <div key={x.text} className="flex items-center gap-3 border-line px-1 py-3 sm:border-e last:border-0">
+          <span className="shrink-0 text-accent">{x.icon}</span>
+          <span className="text-sm font-medium leading-tight">{x.text}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function Home() {
   const { boot, t, lang } = useBoot();
+  const Arrow = lang === 'ar' ? ArrowLeft : ArrowRight;
   const q = useQuery({
-    queryKey: ['catalog', lang, boot.market.slug],
-    queryFn: () => api<{ categories: (Category & { count: number })[]; featured: Tile[] }>('/catalog'),
+    queryKey: ['catalog', lang, boot.market.slug, boot.user?.id ?? 0],
+    queryFn: () => api<CatalogData>('/catalog'),
   });
+  const d = q.data;
 
   return (
-    <div className="space-y-10">
-      <section className="relative overflow-hidden rounded-4xl bg-accent px-6 py-10 text-white sm:px-10 sm:py-14">
-        <div className="pointer-events-none absolute -end-16 -top-20 h-72 w-72 rounded-full bg-white/15 blur-2xl" />
-        <div className="pointer-events-none absolute -bottom-24 end-24 h-56 w-56 rounded-full bg-black/10 blur-2xl" />
-        <div className="relative max-w-xl">
-          <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl">{boot.brand.tagline || t('home_title')}</h1>
-          <p className="mt-3 text-sm text-white/85 sm:text-base">{t('home_sub')}</p>
-          <div className="mt-6 flex flex-wrap gap-2 text-xs font-semibold">
-            <span className="chip bg-white/15"><Zap className="h-3.5 w-3.5" /> {t('instant')}</span>
-            <span className="chip bg-white/15"><ShieldCheck className="h-3.5 w-3.5" /> {t('home_warranty')}</span>
-            <span className="chip bg-white/15"><Wallet className="h-3.5 w-3.5" /> {boot.market.currency}</span>
-          </div>
+    <div className="space-y-12 sm:space-y-16">
+      {/* hero */}
+      <section className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
+        <div className="min-w-0">
+          <span className="eyebrow"><span className="dot" />{boot.regions.length > 1 ? `${boot.market.name} · ${boot.market.currency}` : boot.brand.name}</span>
+          <h1 className="mt-5 text-[2.6rem] font-bold leading-[1] sm:text-6xl lg:text-7xl">{boot.brand.tagline || t('home_title')}</h1>
+          <p className="mt-5 max-w-[52ch] text-base leading-relaxed text-muted sm:text-lg">{t('home_sub')}</p>
+          <SearchBox big className="mt-7 max-w-lg" />
+          {d && d.categories.length > 0 && (
+            <div className="rail mt-4 sm:mx-0 sm:flex-wrap sm:px-0">
+              {d.categories.map((c) => (
+                <Link key={c.id} to={`/c/${c.id}`} className="inline-flex h-10 shrink-0 snap-start items-center gap-2 rounded-full border border-line pe-4 ps-1.5 text-sm font-medium text-muted transition hover:border-ink/50 hover:text-ink">
+                  <span className="h-7 w-7 overflow-hidden rounded-full"><Cover image={c.image} emoji={c.emoji} name={c.name} size="sm" /></span>
+                  {c.name}
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
+        {d ? <HeroArt tiles={d.featured.filter((x) => x.in_stock)} /> : <Skeleton className="hidden h-72 rounded-3xl lg:block" />}
       </section>
 
-      {q.isLoading && <PageLoading />}
-      {q.error && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
+      <Trust />
 
-      {q.data && (
+      {q.error && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
+      {q.isLoading && <GridSkeleton />}
+
+      {d && (
         <>
-          {q.data.categories.length > 0 && (
+          {d.featured.length > 0 ? (
             <section>
-              <SectionTitle>{t('home_categories')}</SectionTitle>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {q.data.categories.map((c) => (
-                  <Link key={c.id} to={`/c/${c.id}`} className="panel group flex items-center gap-3 p-3 transition hover:border-accent/40">
-                    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl">
-                      <Art image={c.image} emoji={c.emoji} name={c.name} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold group-hover:text-accent">{c.name}</div>
-                      <div className="text-xs muted">{c.count}</div>
-                    </div>
-                  </Link>
+              <SectionHead title={t('home_featured')} />
+              <TileGrid tiles={d.featured.slice(0, 10)} />
+            </section>
+          ) : <p className="text-muted">{t('home_empty')}</p>}
+
+          {d.shelves.map((s) => (
+            <section key={s.category.id}>
+              <SectionHead title={s.category.name} sub={s.category.description || undefined}
+                action={<Link to={`/c/${s.category.id}`} className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-accent hover:underline">{t('see_all')} <Arrow className="h-4 w-4" /></Link>} />
+              <TileRail tiles={s.items} />
+            </section>
+          ))}
+
+          {/* how it works */}
+          <section className="rounded-[22px] border border-line bg-surface p-6 sm:p-10">
+            <span className="eyebrow"><span className="dot" />{t('how_title')}</span>
+            <ol className="mt-6 grid gap-8 sm:grid-cols-3">
+              {([['how_1_t', 'how_1_d', <Wallet key="w" className="h-5 w-5" />], ['how_2_t', 'how_2_d', <Zap key="z" className="h-5 w-5" />], ['how_3_t', 'how_3_d', <ShieldCheck key="s" className="h-5 w-5" />]] as const).map(([tt, dd, icon], i) => (
+                <li key={tt} className="flex gap-4">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-line bg-surface-2 text-accent">{icon}</span>
+                  <div>
+                    <div className="text-xs font-semibold tabular-nums text-accent">0{i + 1}</div>
+                    <div className="font-display text-lg font-semibold">{t(tt)}</div>
+                    <p className="mt-1 text-sm leading-relaxed text-muted">{t(dd)}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {d.pay_methods.length > 0 && (
+              <div className="mt-8 border-t border-line pt-6">
+                <div className="eyebrow mb-4"><span className="dot" />{t('pay_title')}</div>
+                <div className="flex flex-wrap gap-2">
+                  {d.pay_methods.map((m) => <span key={m} className="rounded-full border border-line px-4 py-2 text-sm font-medium">{m}</span>)}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {d.faq.length > 0 && (
+            <section className="mx-auto max-w-3xl">
+              <span className="eyebrow mb-4"><span className="dot" />{t('faq_title')}</span>
+              <div className="border-t border-line">
+                {d.faq.map((f) => (
+                  <details key={f.q} className="group border-b border-line">
+                    <summary className="flex min-h-[60px] cursor-pointer list-none items-center justify-between gap-4 py-4 font-display text-lg font-semibold [&::-webkit-details-marker]:hidden">
+                      {f.q}
+                      <ChevronDown className="h-5 w-5 shrink-0 text-muted transition group-open:rotate-180" />
+                    </summary>
+                    <p className="whitespace-pre-line pb-5 text-[15px] leading-relaxed text-muted">{f.a}</p>
+                  </details>
                 ))}
               </div>
             </section>
           )}
-          <section>
-            <SectionTitle>{t('home_featured')}</SectionTitle>
-            {q.data.featured.length ? <TileGrid tiles={q.data.featured} /> : <p className="muted">{t('home_empty')}</p>}
-          </section>
         </>
       )}
     </div>

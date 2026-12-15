@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut, Plus, Send } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LogOut, Plus, Receipt, Send, Wallet } from 'lucide-react';
 import { api, DEPOSIT_OPEN, ORDER_OPEN, type Deposit, type Order } from '../lib/api';
 import { useBoot } from '../lib/boot';
 import { fmtDate } from '../lib/i18n';
-import { ErrorBox, PageLoading, SectionTitle } from '../components/ui';
+import { ErrorBox, Skeleton } from '../components/ui';
 
 interface Account {
   balance: number;
@@ -16,25 +17,41 @@ interface Account {
 }
 
 export function orderTone(o: Order): string {
-  if (o.status === 'delivered') return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
-  if (o.status === 'pending_payment' || ORDER_OPEN.includes(o.status)) return 'bg-amber-500/10 text-amber-700 dark:text-amber-300';
-  if (o.status === 'failed' || o.status === 'cancelled') return 'bg-red-500/10 text-red-700 dark:text-red-300';
-  return 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300';
+  if (o.status === 'delivered') return 'bg-emerald-500/10 text-emerald-300';
+  if (o.status === 'pending_payment' || ORDER_OPEN.includes(o.status)) return 'bg-accent/10 text-accent';
+  if (o.status === 'failed' || o.status === 'cancelled') return 'bg-red-500/10 text-red-300';
+  return 'bg-surface-2 text-muted';
 }
 
 export function depositTone(d: Deposit): string {
-  if (d.status === 'paid') return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
-  if (DEPOSIT_OPEN.includes(d.status)) return 'bg-amber-500/10 text-amber-700 dark:text-amber-300';
-  return 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-300';
+  if (d.status === 'paid') return 'bg-emerald-500/10 text-emerald-300';
+  if (DEPOSIT_OPEN.includes(d.status)) return 'bg-accent/10 text-accent';
+  return 'bg-surface-2 text-muted';
+}
+
+function ListSkeleton() {
+  return <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-[68px]" />)}</div>;
+}
+
+function Empty({ text, action }: { text: string; action?: React.ReactNode }) {
+  return (
+    <div className="rounded-[18px] border border-dashed border-line px-6 py-10 text-center">
+      <Receipt className="mx-auto mb-3 h-7 w-7 text-faint" />
+      <p className="text-sm text-muted">{text}</p>
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
 }
 
 export function AccountPage() {
-  const { boot, t, lang } = useBoot();
+  const { boot, t, lang, money } = useBoot();
   const nav = useNavigate();
   const qc = useQueryClient();
+  const [tab, setTab] = useState<'orders' | 'topups'>('orders');
+  const Chev = lang === 'ar' ? ChevronLeft : ChevronRight;
   const acc = useQuery({ queryKey: ['account', lang], queryFn: () => api<Account>('/account') });
   const orders = useQuery({ queryKey: ['orders', lang], queryFn: () => api<{ orders: Order[] }>('/orders') });
-  const deposits = useQuery({ queryKey: ['deposits', lang], queryFn: () => api<{ deposits: Deposit[] }>('/deposits') });
+  const deposits = useQuery({ queryKey: ['deposits', lang], queryFn: () => api<{ deposits: Deposit[] }>('/deposits'), enabled: tab === 'topups' });
 
   const logout = async () => {
     await api('/auth/logout', { body: {} }).catch(() => null);
@@ -42,79 +59,97 @@ export function AccountPage() {
     nav('/', { replace: true });
   };
 
-  if (acc.isLoading) return <PageLoading />;
-  if (acc.error || !acc.data) return <ErrorBox error={acc.error} retry={() => void acc.refetch()} />;
+  if (acc.error) return <ErrorBox error={acc.error} retry={() => void acc.refetch()} />;
   const a = acc.data;
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{boot.user?.name}</h1>
-          {boot.regions.length > 1 && <div className="text-sm muted">{t('account_region')}: {a.market.name}</div>}
+    <div className="mx-auto max-w-3xl space-y-8">
+      <header className="flex items-center gap-4">
+        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-accent font-display text-xl font-bold text-accent-fg">{boot.user?.name.trim()[0]?.toUpperCase()}</span>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-2xl font-bold sm:text-3xl">{t('account_hi', { name: boot.user?.name.split(' ')[0] ?? '' })}</h1>
+          <div className="text-sm text-muted">{boot.user?.username ? `@${boot.user.username}` : ''}{boot.regions.length > 1 && a ? `${boot.user?.username ? ' · ' : ''}${a.market.name}` : ''}</div>
         </div>
-        <div className="flex gap-2">
-          {a.bot_link && <a href={a.bot_link} target="_blank" rel="noreferrer" className="btn-ghost px-4 py-2"><Send className="h-4 w-4" /> {t('account_bot')}</a>}
-          <button onClick={logout} className="btn-ghost px-4 py-2"><LogOut className="h-4 w-4" /> {t('account_logout')}</button>
-        </div>
-      </div>
+      </header>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="relative overflow-hidden rounded-3xl bg-accent p-5 text-white sm:col-span-1">
-          <div className="text-xs font-medium uppercase tracking-wide text-white/80">{t('account_balance')}</div>
-          <div className="mt-1 text-3xl font-extrabold tracking-tight">{a.balance_label}</div>
-          <Link to="/topup" className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3 py-2 text-sm font-semibold hover:bg-white/25">
-            <Plus className="h-4 w-4" /> {t('account_topup')}
-          </Link>
+      {/* wallet */}
+      <section className="relative overflow-hidden rounded-[22px] border border-line bg-surface p-6">
+        <div className="pointer-events-none absolute -end-16 -top-24 h-64 w-64 rounded-full bg-accent/15 blur-3xl" />
+        <div className="relative flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <span className="eyebrow"><span className="dot" />{t('account_balance')}</span>
+            {a ? <div className="mt-3 font-display text-4xl font-bold tabular-nums sm:text-5xl">{a.balance_label}</div> : <Skeleton className="mt-3 h-12 w-40" />}
+          </div>
+          <Link to="/topup" className="btn-primary"><Plus className="h-5 w-5" /> {t('account_topup')}</Link>
         </div>
-        <div className="panel p-5">
-          <div className="text-xs font-medium uppercase tracking-wide muted">{t('account_spent')}</div>
-          <div className="mt-1 text-2xl font-bold">{a.spent_label}</div>
+        <div className="relative mt-6 border-t border-line pt-5">
+          <div className="mb-3 text-xs font-semibold text-muted">{t('account_quick_topup')}</div>
+          <div className="flex flex-wrap gap-2">
+            {[5, 10, 25, 50].map((u) => (
+              <Link key={u} to={`/topup?usd=${u}`} className="rounded-full border border-line px-4 py-2 text-sm font-semibold tabular-nums transition hover:border-accent/60 hover:text-accent">+{money(u)}</Link>
+            ))}
+          </div>
         </div>
-        <div className="panel p-5">
-          <div className="text-xs font-medium uppercase tracking-wide muted">{t('account_orders')}</div>
-          <div className="mt-1 text-2xl font-bold">{a.orders_count}</div>
-        </div>
-      </div>
-
-      <section>
-        <SectionTitle>{t('account_my_orders')}</SectionTitle>
-        {orders.isLoading ? <PageLoading /> : orders.error ? <ErrorBox error={orders.error} retry={() => void orders.refetch()} />
-          : orders.data?.orders.length ? (
-            <div className="panel divide-y divide-line overflow-hidden dark:divide-line-dark">
-              {orders.data.orders.map((o) => (
-                <Link key={o.code} to={`/orders/${o.code}`} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-zinc-50 dark:hover:bg-white/5">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold">{o.product_name}{o.quantity > 1 ? ` × ${o.quantity}` : ''}</div>
-                    <div className="text-xs muted" dir="ltr">{o.code} · {fmtDate(o.created_at, lang)}</div>
-                  </div>
-                  <div className="shrink-0 text-sm font-bold">{o.total_label}</div>
-                  <span className={`chip shrink-0 ${orderTone(o)}`}>{o.status_label}</span>
-                </Link>
-              ))}
-            </div>
-          ) : <p className="muted">{t('account_no_orders')}</p>}
+        {a && (
+          <dl className="relative mt-5 grid grid-cols-2 gap-4 border-t border-line pt-5 text-sm">
+            <div><dt className="text-muted">{t('account_spent')}</dt><dd className="mt-0.5 font-display text-lg font-semibold tabular-nums">{a.spent_label}</dd></div>
+            <div><dt className="text-muted">{t('account_orders')}</dt><dd className="mt-0.5 font-display text-lg font-semibold tabular-nums">{a.orders_count}</dd></div>
+          </dl>
+        )}
       </section>
 
+      {/* history */}
       <section>
-        <SectionTitle>{t('account_topups')}</SectionTitle>
-        {deposits.isLoading ? <PageLoading /> : deposits.error ? <ErrorBox error={deposits.error} retry={() => void deposits.refetch()} />
-          : deposits.data?.deposits.length ? (
-            <div className="panel divide-y divide-line overflow-hidden dark:divide-line-dark">
-              {deposits.data.deposits.map((d) => (
-                <Link key={d.id} to={`/topup/${d.id}`} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-zinc-50 dark:hover:bg-white/5">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold">{d.method_name}</div>
-                    <div className="text-xs muted">{fmtDate(d.created_at, lang, true)}</div>
-                  </div>
-                  <div className="shrink-0 text-sm font-bold">{d.credited_label ?? d.amount_label}</div>
-                  <span className={`chip shrink-0 ${depositTone(d)}`}>{d.status_label}</span>
-                </Link>
-              ))}
-            </div>
-          ) : <p className="muted">{t('account_no_topups')}</p>}
+        <div className="mb-4 inline-flex rounded-full border border-line p-1" role="tablist">
+          {(['orders', 'topups'] as const).map((k) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+              className={`h-9 rounded-full px-4 text-sm font-semibold transition ${tab === k ? 'bg-ink text-bg' : 'text-muted hover:text-ink'}`}>
+              {k === 'orders' ? t('account_my_orders') : t('account_topups')}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'orders' ? (
+          orders.isLoading ? <ListSkeleton /> : orders.error ? <ErrorBox error={orders.error} retry={() => void orders.refetch()} />
+            : orders.data?.orders.length ? (
+              <div className="divide-y divide-line overflow-hidden rounded-[18px] border border-line bg-surface">
+                {orders.data.orders.map((o) => (
+                  <Link key={o.code} to={`/orders/${o.code}`} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-surface-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[15px] font-semibold">{o.product_name}{o.quantity > 1 ? ` ×${o.quantity}` : ''}</div>
+                      <div className="mt-0.5 text-xs text-muted"><span dir="ltr">{o.code}</span> · {fmtDate(o.created_at, lang)}</div>
+                    </div>
+                    <div className="hidden text-end sm:block"><div className="font-display font-semibold tabular-nums">{o.total_label}</div></div>
+                    <span className={`chip ${orderTone(o)}`}>{o.status_label}</span>
+                    <Chev className="h-4 w-4 shrink-0 text-faint" />
+                  </Link>
+                ))}
+              </div>
+            ) : <Empty text={t('account_no_orders')} action={<Link to="/" className="btn-outline">{t('nav_shop')}</Link>} />
+        ) : (
+          deposits.isLoading ? <ListSkeleton /> : deposits.error ? <ErrorBox error={deposits.error} retry={() => void deposits.refetch()} />
+            : deposits.data?.deposits.length ? (
+              <div className="divide-y divide-line overflow-hidden rounded-[18px] border border-line bg-surface">
+                {deposits.data.deposits.map((d) => (
+                  <Link key={d.id} to={`/topup/${d.id}`} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-surface-2">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line text-accent"><Wallet className="h-5 w-5" /></span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[15px] font-semibold">{d.method_name}</div>
+                      <div className="mt-0.5 text-xs text-muted">{fmtDate(d.created_at, lang, true)}</div>
+                    </div>
+                    <div className="font-display font-semibold tabular-nums">{d.credited_label ?? d.amount_label}</div>
+                    <span className={`chip ${depositTone(d)}`}>{d.status_label}</span>
+                  </Link>
+                ))}
+              </div>
+            ) : <Empty text={t('account_no_topups')} />
+        )}
       </section>
+
+      <div className="flex flex-wrap gap-2 border-t border-line pt-6">
+        {a?.bot_link && <a href={a.bot_link} target="_blank" rel="noreferrer" className="btn-outline"><Send className="h-4 w-4" /> {t('account_bot')}</a>}
+        <button onClick={logout} className="btn-ghost"><LogOut className="h-4 w-4" /> {t('account_logout')}</button>
+      </div>
     </div>
   );
 }
-

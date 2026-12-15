@@ -2,29 +2,74 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Same look as the bot landing page (src/http/landing.tsx): warm ink, cream text, gold accent. */
 :root {
-  --accent: 37 99 235;
-  color-scheme: light dark;
+  --accent: 245 179 1;
+  --accent-fg: 26 18 0;
+  --bg: 14 13 11;         /* ink   #0e0d0b */
+  --surface: 21 19 16;    /* ink2  #151310 */
+  --surface-2: 28 26 22;  /* ink3  #1c1a16 */
+  --line: 47 44 39;       /* cream at ~16% on ink */
+  --ink: 243 236 223;     /* cream #f3ecdf */
+  --muted: 166 157 142;   /* #a69d8e */
+  --faint: 111 104 93;    /* #6f685d */
+  color-scheme: dark;
 }
 
 html, body, #root { min-height: 100%; }
 
 body {
-  @apply bg-paper text-zinc-900 antialiased dark:bg-paper-dark dark:text-zinc-100;
+  @apply bg-bg font-sans text-ink antialiased;
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
 }
 
+/* film grain over everything, like the landing */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: .045;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+}
+
+h1, h2, h3, .font-display { font-family: 'Bricolage Grotesque', Inter, system-ui, sans-serif; letter-spacing: -.025em; text-wrap: balance; }
+html[dir='rtl'] body { font-family: 'Readex Pro', Inter, system-ui, sans-serif; }
+html[dir='rtl'] h1, html[dir='rtl'] h2, html[dir='rtl'] h3, html[dir='rtl'] .font-display { font-family: 'Readex Pro', 'Bricolage Grotesque', system-ui, sans-serif; letter-spacing: 0; }
+
+::selection { background: rgb(var(--accent) / .35); }
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 3px; border-radius: 8px; }
+
 @layer components {
-  .panel { @apply rounded-3xl border border-line bg-card dark:border-line-dark dark:bg-card-dark; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-semibold transition active:scale-[.98] disabled:pointer-events-none disabled:opacity-50; }
-  .btn-primary { @apply btn bg-accent text-white shadow-sm shadow-accent/30 hover:brightness-110; }
-  .btn-soft { @apply btn bg-accent/10 text-accent hover:bg-accent/15; }
-  .btn-ghost { @apply btn border border-line bg-card hover:bg-zinc-50 dark:border-line-dark dark:bg-card-dark dark:hover:bg-white/5; }
-  .field { @apply w-full rounded-2xl border border-line bg-white px-4 py-3 text-sm outline-none transition placeholder:text-muted focus:border-accent focus:ring-4 focus:ring-accent/10 dark:border-line-dark dark:bg-black/20; }
-  .chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold; }
-  .muted { @apply text-muted dark:text-muted-dark; }
-  .rich b, .rich strong { @apply font-semibold; }
-  .rich code { @apply rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/10; }
-  .rich blockquote { @apply my-2 border-s-4 border-accent/40 ps-3; }
-  .rich a { @apply text-accent underline; }
+  .card { @apply rounded-[18px] border border-line bg-surface; }
+  .btn { @apply inline-flex min-h-[48px] select-none items-center justify-center gap-2 whitespace-nowrap rounded-full px-6 text-[15px] font-semibold transition duration-200 active:scale-[.98] disabled:pointer-events-none disabled:opacity-45; }
+  .btn-primary { @apply btn bg-accent text-accent-fg hover:-translate-y-px hover:brightness-110; }
+  .btn-secondary { @apply btn bg-surface-2 text-ink hover:bg-line; }
+  .btn-outline { @apply btn border border-line text-ink hover:border-ink/60; }
+  .btn-ghost { @apply btn text-muted hover:text-ink; }
+  .icon-btn { @apply inline-flex h-10 w-10 items-center justify-center rounded-full text-ink transition hover:bg-surface-2 active:scale-95 disabled:opacity-40; }
+  .field { @apply w-full rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[15px] text-ink outline-none transition placeholder:text-faint focus:border-accent/70 focus:ring-4 focus:ring-accent/10; }
+  .chip { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold; }
+  .label { @apply mb-2.5 block text-sm font-semibold text-ink; }
+  /* landing-style section label: small caps, gold dot */
+  .eyebrow { @apply inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[.16em] text-muted; }
+  html[dir='rtl'] .eyebrow { @apply text-[13px] tracking-normal; }
+  .dot { @apply inline-block h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_0_4px_rgb(var(--accent)/.18)]; }
+  .skeleton { @apply animate-pulse rounded-2xl bg-surface-2; }
+  .rail { @apply -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1; scrollbar-width: none; }
+  .rail::-webkit-scrollbar { display: none; }
+  .rich b, .rich strong { @apply font-semibold text-ink; }
+  .rich code { @apply rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.85em] text-ink; }
+  .rich blockquote { @apply my-3 rounded-xl border-s-2 border-accent bg-accent/[.06] px-4 py-3; }
+  .rich a { @apply font-medium text-accent underline; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

@@ -152,7 +152,7 @@ storeApi.get('/boot', async (c) => {
       name: s.brand.name,
       tagline: lang === 'ar' ? s.brand.tagline_ar || s.brand.tagline_en : s.brand.tagline_en || s.brand.tagline_ar,
       logo: httpUrl(s.brand.logo_url) ?? '/assets/logo.jpg',
-      accent: /^#[0-9a-f]{6}$/i.test(s.landing.accent_color) ? s.landing.accent_color : '#2563eb',
+      accent: /^#[0-9a-f]{6}$/i.test(s.landing.accent_color) ? s.landing.accent_color : '#F5B301',
       support: s.brand.support_username ? `https://t.me/${s.brand.support_username.replace(/^@/, '')}` : null,
       channel: httpUrl(s.brand.channel_url),
       landing: httpUrl(s.website.landing_url),
@@ -364,12 +364,29 @@ storeApi.get('/catalog', async (c) => {
     const root = rootOf(gid ? groups.get(gid)?.category_id ?? null : v.product.category_id);
     if (root) counts.set(root, (counts.get(root) ?? 0) + 1);
   }
-  const all = [...groupRows.map(groupView).filter((g): g is GroupView => !!g).map((g) => tileOfGroup(c, g)),
-    ...views.filter((v) => !v.product.group_id).map((v) => tileOfPack(c, v))];
+  // every product with the top category it sits in, for one row per category on the home page
+  const entries = [
+    ...groupRows.map((g) => ({ g: groupView(g), root: rootOf(g.category_id) }))
+      .filter((x): x is { g: GroupView; root: string | null } => !!x.g).map((x) => ({ tile: tileOfGroup(c, x.g), root: x.root })),
+    ...views.filter((v) => !v.product.group_id).map((v) => ({ tile: tileOfPack(c, v), root: rootOf(v.product.category_id) })),
+  ];
+  const all = entries.map((e) => e.tile);
+  const categories = cats.map((x) => ({ ...categoryJson(c, x), count: counts.get(x.id) ?? 0 })).filter((x) => x.count > 0);
+  const lang = c.get('lang');
+  const ar = lang === 'ar';
   return c.json({
     ok: true,
-    categories: cats.map((x) => ({ ...categoryJson(c, x), count: counts.get(x.id) ?? 0 })).filter((x) => x.count > 0),
+    categories,
     featured: featured.length ? featured : all.filter((x) => x.in_stock).slice(0, 12),
+    shelves: categories.slice(0, 8).map((cat) => ({
+      category: cat,
+      items: entries.filter((e) => e.root === cat.id).map((e) => e.tile)
+        .sort((a, b) => Number(b.in_stock) - Number(a.in_stock)).slice(0, 10),
+    })).filter((x) => x.items.length > 0),
+    faq: (s.landing.faq?.length ? s.landing.faq : s.support.faq ?? [])
+      .map((f) => ({ q: (ar ? f.q_ar || f.q_en : f.q_en || f.q_ar) ?? '', a: (ar ? f.a_ar || f.a_en : f.a_en || f.a_ar) ?? '' }))
+      .filter((f) => f.q && f.a).slice(0, 8),
+    pay_methods: enabledGateways(s, market).map((g) => methodName(s, lang, g.method)),
   });
 });
 

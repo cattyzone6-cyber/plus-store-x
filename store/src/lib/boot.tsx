@@ -14,11 +14,21 @@ interface BootCtx {
 
 const Ctx = createContext<BootCtx | null>(null);
 
-function hexToRgb(hex: string): string {
+function hexToRgb(hex: string): [number, number, number] {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return '37 99 235';
+  if (!m) return [245, 179, 1];
   const n = parseInt(m[1], 16);
-  return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Black or white, whichever reads better on the brand colour (gold needs dark text). */
+export function textOn(rgb: [number, number, number]): string {
+  const lin = (c: number) => {
+    const x = c / 255;
+    return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  };
+  const L = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  return (L + 0.05) / 0.05 > 1.05 / (L + 0.05) ? '26 18 0' : '255 255 255';
 }
 
 export function BootProvider({ children, fallback }: { children: ReactNode; fallback: (error: unknown, retry: () => void) => ReactNode }) {
@@ -35,7 +45,9 @@ export function BootProvider({ children, fallback }: { children: ReactNode; fall
     }
     document.documentElement.lang = boot.lang;
     document.documentElement.dir = boot.lang === 'ar' ? 'rtl' : 'ltr';
-    document.documentElement.style.setProperty('--accent', hexToRgb(boot.brand.accent));
+    const rgb = hexToRgb(boot.brand.accent);
+    document.documentElement.style.setProperty('--accent', rgb.join(' '));
+    document.documentElement.style.setProperty('--accent-fg', textOn(rgb));
   }, [boot]);
 
   const value = useMemo<BootCtx | null>(() => {
@@ -55,7 +67,7 @@ export function BootProvider({ children, fallback }: { children: ReactNode; fall
   if (!value || boot?.redirect) {
     return (
       <div className="grid min-h-screen place-items-center">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-accent/20 border-t-accent" />
+        <div className="h-9 w-9 animate-spin rounded-full border-[3px] border-line border-t-accent" />
       </div>
     );
   }
