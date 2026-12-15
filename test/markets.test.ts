@@ -23,6 +23,7 @@ import {
   needsRegionPick, regionChoices, shoppingMarket, userMarket,
 } from '../src/lib/markets';
 import { nameArt } from '../store/src/lib/nameArt';
+import { packLabel } from '../store/src/lib/packName';
 import { botUsernameOf } from '../src/web/hosts';
 import { applyRounding } from '../src/lib/money';
 import { buildOption, priceProduct } from '../src/services/pricing';
@@ -247,5 +248,20 @@ describe('name pictures', () => {
     expect(nameArt('البطاقات الرقمية').initial).toBe('ب');
     expect(nameArt('ألعاب').initial).toBe('أ');
     expect(nameArt('ChatGPT Plus').initial).toBe('C');
+  });
+});
+
+describe('package labels on a product page', () => {
+  it('drop the product name the title already shows', () => {
+    expect(packLabel('3 أشهر · YouTube Premium', 'YouTube Premium')).toBe('3 أشهر');
+    expect(packLabel('CapCut Pro · 1 month', 'CapCut Pro')).toBe('1 month');
+    expect(packLabel('Gemini Plus - 12 months', 'gemini plus')).toBe('12 months');
+    expect(packLabel('Netflix Premium 1 Month (4K)', 'Netflix Premium')).toBe('1 Month (4K)');
+  });
+  it('keep the whole name when nothing else is left or it does not contain the product', () => {
+    expect(packLabel('YouTube Premium', 'YouTube Premium')).toBe('YouTube Premium');
+    expect(packLabel('Family plan', 'YouTube Premium')).toBe('Family plan');
+    expect(packLabel('C++ Course (Udemy) · 1 year', 'C++ Course (Udemy)')).toBe('1 year');
+    expect(packLabel('1 month', null)).toBe('1 month');
   });
 });

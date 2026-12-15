@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Clock, Headphones, Minus, Plus, Send, ShieldCheck, Tag, Wallet, Zap } from 'lucide-react';
 import { deliveryLabel, deliveryText } from '../lib/delivery';
+import { packLabel } from '../lib/packName';
 import { api, newKey, type Category, type Group, type Order, type Pack } from '../lib/api';
 import { useBoot } from '../lib/boot';
 import { qtyDiscount } from '../lib/money';
@@ -96,7 +97,7 @@ function ProductView({ title, description, image, emoji, packs, category }: {
                         {active && <Check className="h-3 w-3" strokeWidth={3.5} />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[15px] font-semibold">{p.name}</span>
+                        <span className="block break-words text-[15px] font-semibold">{packLabel(p.name, title)}</span>
                         {p.sold_out ? <span className="text-xs font-medium text-muted">{t('sold_out')}</span>
                           : p.sale_percent > 0 ? <span className="text-xs font-semibold text-rose-600">{t('you_save', { p: Math.round(p.sale_percent) })}</span>
                           : p.stock != null && p.stock <= 5 ? <span className="text-xs font-medium text-amber-600">{t('only_left', { n: p.stock })}</span> : null}
@@ -308,7 +309,7 @@ export function BuyPanel({ pack, title }: { pack: Pack; title: string }) {
           <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl"><Cover image={pack.image} emoji={pack.emoji} name={title} size="sm" /></div>
           <div className="min-w-0">
             <div className="truncate font-semibold">{title}</div>
-            <div className="text-sm text-muted">{pack.name}{qty > 1 ? ` · ×${qty}` : ''}</div>
+            <div className="text-sm text-muted">{packLabel(pack.name, title)}{qty > 1 ? ` · ×${qty}` : ''}</div>
           </div>
         </div>
         {pack.inputs.length > 0 && (
