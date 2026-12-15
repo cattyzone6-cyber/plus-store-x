@@ -1,0 +1,85 @@
+/* Plus Store X: the look of the store he built on Whacka (black, gold, El Messiri / Almarai).
+   Only on the client/cattyzone6 branch. Maps his colours onto the store's tokens so every
+   standard page (checkout, wallet, orders, sign-in) takes the same look. */
+@import url('https://fonts.googleapis.com/css2?family=El+Messiri:wght@500;600;700&family=Almarai:wght@400;700;800&family=Inter:wght@400;600;700;900&display=swap');
+
+:root {
+  --accent: 212 175 55 !important;      /* his gold #D4AF37 (wins over the runtime accent) */
+  --accent-fg: 16 12 2 !important;
+  --bg: 7 7 8;
+  --surface: 15 14 12;
+  --surface-2: 24 22 18;
+  --line: 52 45 26;                      /* gold at ~16% on black */
+  --ink: 237 232 220;                    /* #EDE8DC */
+  --muted: 160 154 140;
+  --faint: 110 105 94;
+}
+
+body { font-family: 'Almarai', Inter, system-ui, sans-serif; }
+html[dir='rtl'] body { font-family: 'Almarai', system-ui, sans-serif; }
+h1, h2, h3, .font-display,
+html[dir='rtl'] h1, html[dir='rtl'] h2, html[dir='rtl'] h3, html[dir='rtl'] .font-display {
+  font-family: 'El Messiri', 'Almarai', serif; letter-spacing: .01em;
+}
+.font-en { font-family: 'Inter', system-ui, sans-serif !important; letter-spacing: -.01em; }
+body::before { opacity: .03; }
+
+.gold-text {
+  background: linear-gradient(180deg, #FCF3D2 0%, #EFD489 34%, #D3A83F 70%, #B98E2E 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.gold-rule { height: 1px; background: linear-gradient(90deg, transparent, rgb(212 175 55 / .75), transparent); }
+.glow-radial { background: radial-gradient(58% 46% at 50% 6%, rgb(212 175 55 / .20) 0%, rgb(212 175 55 / .05) 42%, transparent 72%); }
+
+.card-surface, .card {
+  background: linear-gradient(160deg, rgb(255 255 255 / .055) 0%, rgb(255 255 255 / .012) 55%, rgb(212 175 55 / .03) 100%);
+  border: 1px solid rgb(212 175 55 / .16);
+  box-shadow: 0 24px 48px -34px rgb(0 0 0 / .95);
+}
+a.card-surface:hover, .card-surface.hoverable:hover {
+  border-color: rgb(212 175 55 / .38);
+  box-shadow: 0 26px 54px -30px rgb(212 175 55 / .28);
+}
+
+/* buttons: his gold gradient, outlined gold for secondary */
+.btn-primary {
+  background: linear-gradient(180deg, #F8E3A4 0%, #DFB75C 48%, #C0912F 100%) !important;
+  color: #100C02 !important;
+  box-shadow: 0 10px 26px -12px rgb(212 165 60 / .75), inset 0 1px 0 rgb(255 255 255 / .45);
+  border-radius: 1rem;
+}
+.btn-primary:hover { filter: brightness(1.05); transform: none; }
+.btn-secondary { background: rgb(212 175 55 / .08) !important; border: 1px solid rgb(212 175 55 / .4); color: rgb(var(--accent)) !important; border-radius: 1rem; }
+.btn-outline { border-color: rgb(212 175 55 / .35) !important; border-radius: 1rem; }
+.field { background: rgb(255 255 255 / .03); border-color: rgb(212 175 55 / .18); }
+
+.anim-up { animation: plusx-up .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes plusx-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* ── shell: header, dock, and the space they keep free ───────────────────── */
+.plusx-header {
+  background: linear-gradient(180deg, rgb(7 7 8 / .94), rgb(7 7 8 / .82));
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+.plusx-header::after {
+  content: ''; position: absolute; inset-inline: 0; bottom: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(212 175 55 / .35), transparent);
+}
+.plusx-dock > div {
+  border-radius: 20px;
+  border: 1px solid rgb(212 175 55 / .18);
+  background: linear-gradient(180deg, rgb(22 20 16 / .92), rgb(12 11 9 / .94));
+  backdrop-filter: blur(20px) saturate(1.3);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  box-shadow: 0 18px 40px -12px rgb(0 0 0 / .8), inset 0 1px 0 rgb(255 255 255 / .04);
+}
+.bg-accent\/12 { background-color: rgb(212 175 55 / .12); }
+/* phones and tablets: the footer ends exactly above the dock (3.875rem + its .625rem gap + .75rem air) */
+@media (max-width: 1023.98px) {
+  .plusx-has-dock .plusx-footer { padding-bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+}
+/* product pages: their buy bar (phones only) */
+@media (max-width: 767.98px) {
+  .plusx-buybar .plusx-footer { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
+}
