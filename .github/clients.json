@@ -3,6 +3,11 @@
     "name": "cattyzone6",
     "branch": "client/cattyzone6",
     "repo": "cattyzone6-cyber/plus-store-x",
-    "deploy_key_secret": "DEPLOY_KEY_CATTYZONE6"
+    "deploy_key_secret": "DEPLOY_KEY_CATTYZONE6",
+    "supabase": {
+      "token_secret": "SUPABASE_TOKEN_CATTYZONE6",
+      "db_password_secret": "SUPABASE_DB_PASSWORD_CATTYZONE6",
+      "mode": "check"
+    }
   }
 ]

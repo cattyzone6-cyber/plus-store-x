@@ -13,6 +13,14 @@
 # that exact commit: this workflow starts when the CI workflow finishes (workflow_run), and mirrors
 # the tested SHA only if CI succeeded and the branch has not moved on since. A manual run checks
 # that the branch tip has a green CI run before mirroring it.
+#
+# Database migrations: a client entry with a "supabase" block has its migrations run from HERE, with
+# secrets kept in this repo, before its code is mirrored (new code may need the new columns):
+#   "supabase": { "token_secret": "SUPABASE_TOKEN_<NAME>", "db_password_secret": "SUPABASE_DB_PASSWORD_<NAME>",
+#                 "mode": "check" | "apply" }
+# The project is the one in that commit's wrangler.jsonc (SUPABASE_URL). "check" only lists what is
+# applied and what would be; "apply" pushes the missing migrations and stops the mirror if one fails.
+# A manual run can override the mode for that run.
 
 name: Sync client repo
 
@@ -27,6 +35,15 @@ on:
       branch:
         description: 'Client branch to mirror (e.g. client/owner1); its tip must have a green CI run'
         required: true
+      migrations:
+        description: 'Database migrations for this run'
+        type: choice
+        options: [as configured, check, apply, skip]
+        default: as configured
+      mark_applied:
+        description: 'Migration versions already run by hand, to record as applied first (space separated, e.g. 20261021000001 20261021000002)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -99,9 +116,94 @@ jobs:
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
 
-  push:
+  migrate:
     needs: plan
     if: needs.plan.outputs.found == 'true' && needs.plan.outputs.sha != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        client: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      SUPABASE_CLI_VERSION: 2.121.0
+    steps:
+      - name: Decide
+        id: mode
+        env:
+          CONFIGURED: ${{ matrix.client.supabase.mode }}
+          OVERRIDE: ${{ github.event.inputs.migrations }}
+          HAS_TOKEN: ${{ secrets[matrix.client.supabase.token_secret || 'NONE'] != '' }}
+          HAS_DB: ${{ secrets[matrix.client.supabase.db_password_secret || 'NONE'] != '' }}
+        run: |
+          mode="${CONFIGURED:-off}"
+          case "$OVERRIDE" in check|apply|skip) mode="$OVERRIDE" ;; esac
+          case "$mode" in
+            check|apply) ;;
+            *) echo "::notice::Migrations are not run from here for ${{ matrix.client.name }} (mode: $mode)."; mode=off ;;
+          esac
+          if [ "$mode" != off ] && { [ "$HAS_TOKEN" != true ] || [ "$HAS_DB" != true ]; }; then
+            echo "::warning::Migrations for ${{ matrix.client.name }} are set to $mode but its Supabase secrets are not set — skipping."
+            mode=off
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: steps.mode.outputs.mode != 'off'
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            supabase
+            wrangler.jsonc
+            .github/scripts
+
+      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
+        if: steps.mode.outputs.mode != 'off'
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Migrations (${{ steps.mode.outputs.mode }})
+        if: steps.mode.outputs.mode != 'off'
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+          MARK_APPLIED: ${{ github.event.inputs.mark_applied }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets[matrix.client.supabase.token_secret || 'NONE'] }}
+          SUPABASE_DB_PASSWORD: ${{ secrets[matrix.client.supabase.db_password_secret || 'NONE'] }}
+        run: |
+          set -euo pipefail
+          ref=$(node -e 'const c = require("node:fs").readFileSync("wrangler.jsonc", "utf8"); const m = c.match(/"SUPABASE_URL"\s*:\s*"https:\/\/([a-z0-9]+)\.supabase\.co"/); if (m) process.stdout.write(m[1]);')
+          if [ -z "$ref" ]; then
+            echo "::error::No SUPABASE_URL in wrangler.jsonc on ${{ matrix.client.branch }} — cannot tell which project to migrate."
+            exit 1
+          fi
+          echo "Project: $ref"
+          supabase link --project-ref "$ref" --password "$SUPABASE_DB_PASSWORD"
+          if [ -n "$MARK_APPLIED" ]; then
+            for v in $MARK_APPLIED; do
+              case "$v" in *[!0-9]*) echo "::error::'$v' is not a migration version"; exit 1 ;; esac
+            done
+            # history only: records them as applied without running them (word splitting is intended)
+            # shellcheck disable=SC2086
+            supabase migration repair --linked --status applied $MARK_APPLIED --password "$SUPABASE_DB_PASSWORD"
+          fi
+          echo "── Migration history (Local = in the code, Remote = recorded as applied in the database)"
+          supabase migration list --linked --password "$SUPABASE_DB_PASSWORD"
+          if [ "$MODE" = apply ]; then
+            supabase db push --linked --password "$SUPABASE_DB_PASSWORD" --yes
+            echo "::notice::Migrations applied to $ref"
+          else
+            echo "── Would apply:"
+            supabase db push --linked --password "$SUPABASE_DB_PASSWORD" --dry-run
+            echo "── What the database already has, by migration (for ones run by hand and not recorded):"
+            supabase db dump --linked --password "$SUPABASE_DB_PASSWORD" -s public -f schema.sql
+            node .github/scripts/migration-probe.mjs schema.sql
+            echo "::notice::Check only — nothing was changed in $ref. See the list above."
+          fi
+
+  push:
+    needs: [plan, migrate]
+    # the code goes out only if its migrations (when run from here) succeeded
+    if: needs.plan.outputs.found == 'true' && needs.plan.outputs.sha != '' && needs.migrate.result == 'success'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
