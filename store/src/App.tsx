@@ -8,6 +8,7 @@ import { CategoryPage } from './pages/Category';
 import { GroupPage, ProductPage } from './pages/Product';
 import { SearchPage } from './pages/Search';
 import { AuthCallbackPage, LoginPage, RegionPage } from './pages/Login';
+import { PolicyPage } from './pages/Policy';
 import { AccountPage } from './pages/Account';
 import { OrderPage } from './pages/Order';
 import { TopUpPage } from './pages/TopUp';
@@ -42,6 +43,9 @@ export function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/welcome" element={<RegionPage />} />
         <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        <Route path="/terms" element={<PolicyPage key="terms" slug="terms" />} />
+        <Route path="/privacy" element={<PolicyPage key="privacy" slug="privacy" />} />
+        <Route path="/refund" element={<PolicyPage key="refund" slug="refund" />} />
         <Route path="/account" element={<Private><AccountPage /></Private>} />
         <Route path="/orders/:code" element={<Private><OrderPage /></Private>} />
         <Route path="/topup" element={<Private><TopUpPage /></Private>} />

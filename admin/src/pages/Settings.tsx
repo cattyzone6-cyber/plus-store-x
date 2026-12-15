@@ -582,12 +582,16 @@ export default function SettingsPage() {
         {section === 'website' && (
           <Section title={tx('Store website', 'موقع المتجر')} section="website" settings={s}
             extra={<p className="mb-4 text-sm text-ink-400">{tx(
-              'Each market opens on the hosts set in Markets (e.g. Global → plustorex.store, Syria → sy.plustorex.store). Every other host (bot.plustorex.store) shows the bot landing page. Customers sign in with Telegram: in @BotFather run /setdomain for each market bot with its host.',
-              'يفتح كل سوق على النطاقات المحددة في صفحة الأسواق (مثلاً العالمي → plustorex.store، سوريا → sy.plustorex.store). أي نطاق آخر (bot.plustorex.store) يعرض صفحة البوت. يسجّل الزبائن الدخول عبر تيليجرام: نفّذ ‎/setdomain في ‎@BotFather لكل بوت سوق مع نطاقه.')}</p>}
+              'Each market opens on the hosts set in Markets (e.g. Global → plustorex.store, Syria → sy.plustorex.store). Every other host (bot.plustorex.store) shows the bot landing page. Customers sign in with Telegram (they confirm in your bot) or with email.',
+              'يفتح كل سوق على النطاقات المحددة في صفحة الأسواق (مثلاً العالمي → plustorex.store، سوريا → sy.plustorex.store). أي نطاق آخر (bot.plustorex.store) يعرض صفحة البوت. يسجّل الزبائن الدخول عبر تيليجرام (يؤكدون في البوت) أو بالبريد الإلكتروني.')}</p>}
             fields={[
               yesNo(tx('Website enabled', 'تفعيل الموقع'), 'enabled'),
               { path: 'cookie_domain', label: tx('Shared sign-in domain', 'نطاق تسجيل الدخول المشترك'), hint: tx('Optional, e.g. plustorex.store. Empty = worked out from the market hosts.', 'اختياري، مثل plustorex.store. فارغ = يُستنتج من نطاقات الأسواق.') },
               { path: 'landing_url', label: tx('Bot landing page address', 'عنوان صفحة البوت'), hint: tx('e.g. https://bot.plustorex.store — linked from the site footer', 'مثل https://bot.plustorex.store — يظهر رابطه أسفل الموقع') },
+              ...([['terms', tx('Terms of service', 'شروط الاستخدام')], ['privacy', tx('Privacy policy', 'سياسة الخصوصية')], ['refund', tx('Refund and warranty policy', 'سياسة الاسترداد والضمان')]] as const).flatMap(([slug, name]) => [
+                { path: `pages.${slug}_en`, label: `${name} (EN)`, type: 'textarea' as const, hint: tx(`Empty = our standard text (open /${slug} on the site to read it). "## " starts a heading, "- " a bullet.`, `فارغ = النص الافتراضي (افتح ‎/${slug} في الموقع لقراءته). "## " لعنوان، "- " لنقطة.`) },
+                { path: `pages.${slug}_ar`, label: `${name} (AR)`, type: 'textarea' as const, rtl: true },
+              ]),
             ]} />
         )}
 

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, ChevronDown, Headphones, Lock, ShieldCheck, Wallet, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ShieldCheck, Wallet, Zap } from 'lucide-react';
 import { api, type CatalogData, type Tile } from '../lib/api';
 import { useBoot } from '../lib/boot';
 import { SearchBox } from '../components/Layout';
@@ -25,26 +25,6 @@ function HeroArt({ tiles }: { tiles: Tile[] }) {
           </Link>
         ))}
       </div>
-    </div>
-  );
-}
-
-function Trust() {
-  const { t } = useBoot();
-  const items = [
-    { icon: <Zap className="h-5 w-5" />, text: t('instant') },
-    { icon: <ShieldCheck className="h-5 w-5" />, text: t('home_warranty') },
-    { icon: <Lock className="h-5 w-5" />, text: t('trust_secure') },
-    { icon: <Headphones className="h-5 w-5" />, text: t('trust_support') },
-  ];
-  return (
-    <div className="grid grid-cols-2 gap-x-4 border-y border-line sm:grid-cols-4">
-      {items.map((x) => (
-        <div key={x.text} className="flex items-center gap-3 border-line px-1 py-3 sm:border-e last:border-0">
-          <span className="shrink-0 text-accent">{x.icon}</span>
-          <span className="text-sm font-medium leading-tight">{x.text}</span>
-        </div>
-      ))}
     </div>
   );
 }
@@ -80,8 +60,6 @@ export function Home() {
         </div>
         {d ? <HeroArt tiles={d.featured.filter((x) => x.in_stock)} /> : <Skeleton className="hidden h-72 rounded-3xl lg:block" />}
       </section>
-
-      <Trust />
 
       {q.error && <ErrorBox error={q.error} retry={() => void q.refetch()} />}
       {q.isLoading && <GridSkeleton />}
