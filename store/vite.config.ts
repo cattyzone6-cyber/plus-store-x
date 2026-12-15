@@ -3,8 +3,9 @@ import react from '@vitejs/plugin-react';
 
 // The store website. Files are served from /store/…; every page path of a store host
 // (plustorex.store, sy.plustorex.store) returns index.html from the worker (src/web/serve.ts).
-export default defineConfig({
-  base: '/store/',
+export default defineConfig(({ command }) => ({
+  // built files live under /store/; the dev server serves the app at / like the worker does
+  base: command === 'build' ? '/store/' : '/',
   plugins: [react()],
   build: {
     outDir: '../public/store',
@@ -18,4 +19,4 @@ export default defineConfig({
       '/assets': 'http://127.0.0.1:8787',
     },
   },
-});
+}));

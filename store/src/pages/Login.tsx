@@ -46,17 +46,18 @@ export function LoginPage() {
   };
 
   return (
-    <div className="panel mx-auto my-6 max-w-md p-8 text-center sm:my-12">
-      <img src={boot.brand.logo} alt="" className="mx-auto mb-5 h-16 w-16 rounded-2xl object-cover" />
-      <h1 className="text-xl font-bold tracking-tight">{t('login_title')}</h1>
-      <p className="mt-2 text-sm muted">{t('login_sub')}</p>
-      <div className="mt-7">
-        {busy ? <div className="flex items-center justify-center gap-2 text-sm"><Spinner /> {t('login_working')}</div>
+    <div className="relative mx-auto my-6 max-w-md overflow-hidden rounded-[22px] border border-line bg-surface p-8 text-center sm:my-12">
+      <div className="pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-accent/15 blur-3xl" />
+      <img src={boot.brand.logo} alt="" className="relative mx-auto mb-6 h-16 w-16 rounded-2xl object-cover" />
+      <h1 className="relative text-3xl font-bold">{t('login_title')}</h1>
+      <p className="relative mt-3 text-[15px] leading-relaxed text-muted">{t('login_sub')}</p>
+      <div className="relative mt-8">
+        {busy ? <div className="flex items-center justify-center gap-2 text-sm text-muted"><Spinner /> {t('login_working')}</div>
           : boot.login_bot ? <TelegramLogin bot={boot.login_bot} lang={lang} onAuth={onAuth} />
           : <Notice tone="warn">{t('login_no_bot')}</Notice>}
       </div>
       {err && <div className="mt-4"><Notice tone="bad">{err}</Notice></div>}
-      <p className="mt-7 text-xs muted">{t('login_note')}</p>
+      <p className="relative mt-8 border-t border-line pt-5 text-xs leading-relaxed text-faint">{t('login_note')}</p>
     </div>
   );
 }
@@ -93,24 +94,24 @@ export function RegionPage() {
   };
 
   return (
-    <div className="panel mx-auto my-6 max-w-md p-8 sm:my-12">
-      <Globe2 className="mb-4 h-9 w-9 text-accent" />
-      {boot.signup_pending.first_name && <div className="text-sm font-medium text-accent">{t('region_hello', { name: boot.signup_pending.first_name })}</div>}
-      <h1 className="mt-1 text-xl font-bold tracking-tight">{t('region_title')}</h1>
-      <p className="mt-2 text-sm muted">{t('region_sub')}</p>
+    <div className="mx-auto my-6 max-w-md rounded-[22px] border border-line bg-surface p-8 sm:my-12">
+      <Globe2 className="mb-5 h-9 w-9 text-accent" />
+      {boot.signup_pending.first_name && <div className="eyebrow"><span className="dot" />{t('region_hello', { name: boot.signup_pending.first_name })}</div>}
+      <h1 className="mt-3 text-3xl font-bold">{t('region_title')}</h1>
+      <p className="mt-3 text-[15px] leading-relaxed text-muted">{t('region_sub')}</p>
       <div className="mt-6 space-y-2">
         {boot.regions.map((r) => (
           <button key={r.slug} type="button" onClick={() => setPick(r.slug)}
-            className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3.5 text-start text-sm font-semibold transition ${
-              pick === r.slug ? 'border-accent bg-accent/5 ring-4 ring-accent/10' : 'border-line hover:border-accent/40 dark:border-line-dark'}`}>
+            className={`flex w-full items-center justify-between rounded-2xl border px-5 py-4 text-start font-display text-lg font-semibold transition ${
+              pick === r.slug ? 'border-accent bg-accent/[.06]' : 'border-line hover:border-ink/40'}`}>
             {r.name}
-            <span className={`h-4 w-4 rounded-full border-2 ${pick === r.slug ? 'border-accent bg-accent' : 'border-line dark:border-line-dark'}`} />
+            <span className={`h-4 w-4 rounded-full border-2 ${pick === r.slug ? 'border-accent bg-accent' : 'border-line'}`} />
           </button>
         ))}
       </div>
       {err && <div className="mt-4"><Notice tone="bad">{err}</Notice></div>}
-      <button className="btn-primary mt-6 w-full py-3.5" onClick={go} disabled={busy}>
-        {busy ? <Spinner className="h-5 w-5 border-white/30 border-t-white" /> : t('region_continue')}
+      <button className="btn-primary mt-6 w-full" onClick={go} disabled={busy}>
+        {busy ? <Spinner /> : t('region_continue')}
       </button>
     </div>
   );

@@ -177,3 +177,16 @@ export interface Deposit {
 
 export const ORDER_OPEN: OrderStatus[] = ['paid', 'processing', 'awaiting_provider', 'manual_pending'];
 export const DEPOSIT_OPEN: DepositStatus[] = ['pending', 'confirming'];
+
+export interface Shelf {
+  category: Category & { count: number };
+  items: Tile[];
+}
+
+export interface CatalogData {
+  categories: (Category & { count: number })[];
+  featured: Tile[];
+  shelves: Shelf[];
+  faq: { q: string; a: string }[];
+  pay_methods: string[];
+}
