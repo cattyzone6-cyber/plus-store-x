@@ -6,6 +6,7 @@ import { Check, Clock, ShieldCheck, Zap } from 'lucide-react';
 import { api, type Category, type Group, type Pack } from '@base/lib/api';
 import { useBoot } from '@base/lib/boot';
 import { ErrorBox } from '@base/components/ui';
+import { deliveryLabel } from '@base/lib/delivery';
 import { BackLink } from '@base/pages/Category';
 import { BuyPanel, ProductSkeleton } from '@base/pages/Product';
 import { useTx } from '../components/Layout';
@@ -47,7 +48,7 @@ function splitText(text: string) {
 function ProductView({ title, description, image, emoji, packs, category }: {
   title: string; description: string; image: string | null; emoji: string | null; packs: Pack[]; category: Category | null;
 }) {
-  const { t } = useBoot();
+  const { t, lang } = useBoot();
   const tx = useTx();
   const firstLive = packs.find((p) => !p.sold_out) ?? packs[0];
   const [selId, setSelId] = useState(firstLive?.id);
@@ -79,12 +80,14 @@ function ProductView({ title, description, image, emoji, packs, category }: {
             </span>
           )}
           {multi && <span className="rounded-full border border-white/12 px-3 py-1 text-[12px] text-white/65">{tx(`${packs.length} packages`, `${packs.length} باقات متاحة`)}</span>}
-          {sel && (
+          {sel && sel.warranty_days > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full border border-white/12 px-3 py-1 text-[12px] text-white/65">
-              <ShieldCheck size={12} className="text-accent" /> {sel.warranty_days > 0 ? t('warranty_days', { n: sel.warranty_days }) : t('no_warranty')}
+              <ShieldCheck size={12} className="text-accent" /> {t('warranty_days', { n: sel.warranty_days })}
             </span>
           )}
-          <span className="inline-flex items-center gap-1 rounded-full border border-white/12 px-3 py-1 text-[12px] text-white/65"><Zap size={12} className="text-accent" /> {t('instant')}</span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/12 px-3 py-1 text-[12px] text-white/65">
+            {sel?.manual ? <Clock size={12} className="text-accent" /> : <Zap size={12} className="text-accent" />} {deliveryLabel(t, lang, sel)}
+          </span>
         </div>
       </header>
 
