@@ -1,11 +1,10 @@
 /* Plus Store X shell: sticky header everywhere, a floating dock on phones, in his black and gold. */
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Home, LayoutGrid, MessageCircle, Plus, Search, UserRound, Wallet } from 'lucide-react';
+import { Home, LayoutGrid, Plus, Search, UserRound, Wallet } from 'lucide-react';
 import { useBoot } from '@base/lib/boot';
 import { Notice } from '@base/components/ui';
 import { POLICY_PAGES } from '@base/pages/Policy';
-import { LangSwitch } from '@base/components/Layout';
 import './plusx.css';
 
 export { SearchBox, LangSwitch } from '@base/components/Layout';
@@ -41,10 +40,10 @@ function useNav(): NavItem[] {
     { to: '/search', label: tx('Subscriptions', 'الاشتراكات'), short: tx('Shop', 'الاشتراكات'), icon: LayoutGrid, active: pathname.startsWith('/search') || /^\/(c|g|p)\//.test(pathname) },
     { to: user ? '/topup' : '/login?next=%2Ftopup', label: tx('Wallet', 'المحفظة'), icon: Wallet, active: pathname.startsWith('/topup') },
   ];
-  if (boot.brand.support) items.push({ to: boot.brand.support, label: tx('Support', 'الدعم'), icon: MessageCircle, active: false, external: true });
+  // the account page also holds settings (language), support and questions, for guests too
   items.push({
-    to: user ? '/account' : '/login',
-    label: user ? tx('Account', 'حسابي') : tx('Sign in', 'دخول'),
+    to: '/account',
+    label: tx('Account', 'حسابي'),
     icon: UserRound,
     active: pathname.startsWith('/account') || pathname.startsWith('/orders') || pathname.startsWith('/login'),
   });
@@ -56,7 +55,7 @@ function NavTarget({ item, className, children }: { item: NavItem; className: st
   return <Link to={item.to} aria-current={item.active ? 'page' : undefined} className={className}>{children}</Link>;
 }
 
-/** Sticky header on every screen: brand, the main links (computers), language, wallet or sign in. */
+/** Sticky header on every screen: brand, the main links (computers), wallet or sign in. */
 function Header() {
   const { boot } = useBoot();
   const tx = useTx();
@@ -74,7 +73,7 @@ function Header() {
         </Link>
 
         <nav className="mx-auto hidden items-center gap-1 rounded-2xl border border-white/[.07] bg-white/[.02] p-1 lg:flex">
-          {nav.filter((n) => !n.external && n.to !== '/login' && !n.to.startsWith('/login?')).map((n) => (
+          {nav.filter((n) => !n.external && !n.to.startsWith('/login?')).map((n) => (
             <NavTarget key={n.label} item={n}
               className={`flex h-9 items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-bold transition ${n.active ? 'bg-accent/12 text-accent' : 'text-white/60 hover:text-white'}`}>
               <n.icon size={16} strokeWidth={n.active ? 2.3 : 1.9} /> {n.label}
@@ -84,7 +83,6 @@ function Header() {
 
         <div className="ms-auto flex shrink-0 items-center gap-2 lg:ms-0">
           <Link to="/search" aria-label={tx('Search', 'بحث')} className="icon-btn hidden lg:inline-flex"><Search size={18} /></Link>
-          <LangSwitch />
           {user ? (
             <Link to="/topup" aria-label={tx('Wallet: top up', 'المحفظة: شحن')}
               className="font-en inline-flex h-10 items-center gap-1.5 rounded-xl border border-accent/35 bg-accent/10 pe-1.5 ps-3 text-[13.5px] font-extrabold text-accent transition hover:bg-accent/15">
@@ -100,7 +98,7 @@ function Header() {
   );
 }
 
-/** Phones and tablets: a floating dock (support is one tap, nothing floats over the page). */
+/** Phones and tablets: a floating dock (nothing floats over the page). */
 function Dock() {
   const nav = useNav();
   return (

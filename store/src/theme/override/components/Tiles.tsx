@@ -11,7 +11,7 @@ import { tileHref } from '@base/components/Tiles';
 
 /** The product's picture in his rounded "brand icon" box. */
 export function BrandBox({ image, emoji, name, size = 'md' }: { image: string | null; emoji: string | null; name: string; size?: 'md' | 'lg' }) {
-  const box = size === 'lg' ? 'h-16 w-16 rounded-2xl' : 'h-12 w-12 rounded-xl';
+  const box = size === 'lg' ? 'h-20 w-20 rounded-[22px]' : 'h-14 w-14 rounded-2xl';
   return (
     <span className={`relative block shrink-0 overflow-hidden border border-accent/25 bg-black/40 shadow-[0_8px_24px_-12px_rgb(212_175_55/.45)] ${box}`}>
       <Cover image={image} emoji={emoji} name={name} size="sm" />

@@ -69,7 +69,7 @@ export function Home() {
                   <Link key={c.id} to={`/c/${c.id}`} style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}
                     className="anim-up card-surface flex flex-col rounded-3xl p-4 transition hover:-translate-y-0.5">
                     <span className="grid h-11 w-11 place-items-center overflow-hidden rounded-xl border border-accent/30 bg-accent/[.08]">
-                      <Cover image={c.image} emoji={c.emoji} name={c.name} size="sm" />
+                      <Cover image={c.image} name={c.name} size="sm" letter />
                     </span>
                     <span className="mt-4 text-[15px] font-bold leading-snug text-white">{c.name}</span>
                     <span className="mt-1 text-[11.5px] text-white/50">{t('items_count', { n: c.count })}</span>
