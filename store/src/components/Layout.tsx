@@ -5,6 +5,7 @@ import { Home, Search, Send, ShoppingBag, UserRound, Wallet } from 'lucide-react
 import { api } from '../lib/api';
 import { useBoot } from '../lib/boot';
 import { Notice } from './ui';
+import { POLICY_PAGES } from '../pages/Policy';
 
 function LangSwitch() {
   const { lang } = useBoot();
@@ -119,10 +120,10 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto mt-4 w-full max-w-6xl px-4"><Notice tone="warn">{t('maintenance')}</Notice></div>
       )}
 
-      <main key={pathname} className={`mx-auto w-full max-w-6xl flex-1 animate-fade-in px-4 pt-6 sm:pt-8 ${productPage ? 'pb-32' : 'pb-28'} md:pb-16`}>{children}</main>
+      <main key={pathname} className={`mx-auto w-full max-w-6xl flex-1 animate-fade-in px-4 pt-6 sm:pt-8 pb-10 md:pb-16`}>{children}</main>
 
-      <footer className="hidden border-t border-line/70 md:block">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-8 text-sm text-muted">
+      <footer className={`border-t border-line/70 ${productPage ? 'mb-[calc(6.5rem+env(safe-area-inset-bottom))]' : 'mb-[calc(4.25rem+env(safe-area-inset-bottom))]'} md:mb-0`}>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-6 text-sm text-muted md:py-8">
           <span className="flex items-center gap-2 font-semibold text-ink"><ShoppingBag className="h-4 w-4 text-accent" /> {brand.name}</span>
           <span>© {new Date().getFullYear()}</span>
           <span className="flex-1" />
@@ -130,6 +131,7 @@ export function Layout({ children }: { children: ReactNode }) {
           {brand.support && <a className="hover:text-ink" href={brand.support} target="_blank" rel="noreferrer">{t('footer_support')}</a>}
           {brand.channel && <a className="hover:text-ink" href={brand.channel} target="_blank" rel="noreferrer">{t('footer_channel')}</a>}
           {!user && otherRegions.map((r) => <a key={r.slug} className="hover:text-ink" href={r.url!}>{t('footer_region')}: {r.name}</a>)}
+          {POLICY_PAGES.map((p) => <Link key={p} className="hover:text-ink" to={`/${p}`}>{t(`page_${p}`)}</Link>)}
         </div>
       </footer>
 

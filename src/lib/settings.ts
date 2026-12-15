@@ -257,6 +257,8 @@ export interface AppSettings {
     cookie_domain: string;
     /** where the Telegram-bot landing page lives (e.g. https://bot.plustorex.store), linked from the store */
     landing_url: string;
+    /** the owner's own policy texts (privacy_en, terms_ar, refund_en, …); empty = built-in text (src/web/policies.ts) */
+    pages: Partial<Record<`${'privacy' | 'terms' | 'refund'}_${'en' | 'ar'}`, string>>;
   };
   landing: {
     enabled: boolean;
@@ -483,7 +485,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
       { q_en: 'How do I contact support?', a_en: 'Open Support and tap “Chat with support” — an admin answers you right here in the bot.', q_ar: 'كيف أتواصل مع الدعم؟', a_ar: 'افتح «الدعم» واضغط «محادثة الدعم» — يرد عليك أحد المشرفين هنا داخل البوت.' },
     ],
   },
-  website: { enabled: false, cookie_domain: '', landing_url: '' },
+  website: { enabled: false, cookie_domain: '', landing_url: '', pages: {} },
   landing: {
     enabled: true,
     title_en: 'Every subscription you use, one chat away.',

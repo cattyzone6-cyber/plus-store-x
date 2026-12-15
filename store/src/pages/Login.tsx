@@ -170,6 +170,12 @@ export function LoginPage() {
             </button>
           </form>
 
+          {mode === 'signup' && (
+            <p className="mt-3 text-center text-xs leading-relaxed text-faint">
+              {t('agree_pre')} <Link to="/terms" className="font-semibold text-muted underline hover:text-ink">{t('page_terms')}</Link> {t('agree_and')}{' '}
+              <Link to="/privacy" className="font-semibold text-muted underline hover:text-ink">{t('page_privacy')}</Link>.
+            </p>
+          )}
           <div className="mt-5 text-center text-sm">
             {mode === 'signin' && <button type="button" className="font-semibold text-accent hover:underline" onClick={() => go('signup')}>{t('link_to_signup')}</button>}
             {mode === 'signup' && <button type="button" className="font-semibold text-accent hover:underline" onClick={() => go('signin')}>{t('link_to_signin')}</button>}

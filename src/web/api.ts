@@ -30,6 +30,7 @@ import {
   LINK_PREFIX, LINK_TTL_S, normEmail, pollLink, setPassword, validEmail, validPassword,
 } from './accounts';
 import { isWebOnlyId } from '../lib/telegram';
+import { isPolicySlug, policyBody, policyTitle } from './policies';
 
 // JSON API of the store website (the React app in store/). Mounted at /api/store on every
 // host, but it only answers on a store host (a market's site): the host decides the market
@@ -451,6 +452,9 @@ function groupJson(c: C, g: GroupView, withPacks: boolean) {
 }
 
 /** A tile for lists: a product group, or a pack without a group. */
+/** Sold-out products go to the end of a list; the rest keep their order (sort is stable). */
+const stockFirst = <T extends { in_stock: boolean }>(items: T[]): T[] => [...items].sort((a, b) => Number(b.in_stock) - Number(a.in_stock));
+
 function tileOfPack(c: C, v: ProductView) {
   const j = packJson(c, v);
   return { kind: 'pack' as const, id: j.id, name: j.name, image: j.image, emoji: j.emoji, price_label: j.price_label, original_label: j.original_label, in_stock: !j.sold_out, sale_percent: j.sale_percent };
@@ -464,6 +468,17 @@ function categoryJson(c: C, cat: CategoryRow) {
   const lang = c.get('lang');
   return { id: cat.id, name: loc(cat, 'name', lang), description: loc(cat, 'description', lang), image: httpUrl(cat.image_url), emoji: cat.emoji, parent_id: cat.parent_id };
 }
+
+// privacy / terms / refund pages: the owner's text from admin, else the built-in one
+storeApi.get('/pages/:slug', (c) => {
+  const slug = c.req.param('slug');
+  if (!isPolicySlug(slug)) return fail(c, 404, 'NOT_FOUND');
+  const s = c.get('s');
+  const lang = c.get('lang');
+  const handle = s.brand.support_username?.trim().replace(/^@/, '');
+  const support = handle ? `@${handle}` : lang === 'ar' ? 'الدعم عبر البوت' : 'our support in the bot';
+  return c.json({ ok: true, slug, title: policyTitle(slug, lang), body: policyBody(slug, lang, s.website.pages ?? {}, { brand: s.brand.name, support }) });
+});
 
 storeApi.get('/catalog', async (c) => {
   const { env } = c;
@@ -525,11 +540,10 @@ storeApi.get('/catalog', async (c) => {
   return c.json({
     ok: true,
     categories,
-    featured: featured.length ? featured : all.filter((x) => x.in_stock).slice(0, 12),
+    featured: featured.length ? stockFirst(featured) : all.filter((x) => x.in_stock).slice(0, 12),
     shelves: categories.slice(0, 8).map((cat) => ({
       category: cat,
-      items: entries.filter((e) => e.root === cat.id).map((e) => e.tile)
-        .sort((a, b) => Number(b.in_stock) - Number(a.in_stock)).slice(0, 10),
+      items: stockFirst(entries.filter((e) => e.root === cat.id).map((e) => e.tile)).slice(0, 10),
     })).filter((x) => x.items.length > 0),
     faq: (s.landing.faq?.length ? s.landing.faq : s.support.faq ?? [])
       .map((f) => ({ q: (ar ? f.q_ar || f.q_en : f.q_en || f.q_ar) ?? '', a: (ar ? f.a_ar || f.a_en : f.a_en || f.a_ar) ?? '' }))
@@ -550,7 +564,7 @@ storeApi.get('/categories/:id', async (c) => {
     ok: true,
     category: categoryJson(c, cat),
     subcategories: subs.map((x) => categoryJson(c, x)),
-    items: [...entries.groups.map((g) => tileOfGroup(c, g)), ...entries.packs.map((v) => tileOfPack(c, v))],
+    items: stockFirst([...entries.groups.map((g) => tileOfGroup(c, g)), ...entries.packs.map((v) => tileOfPack(c, v))]),
   });
 });
 
@@ -572,7 +586,7 @@ storeApi.get('/search', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 64);
   if (q.length < 2) return c.json({ ok: true, items: [] });
   const res = await searchCatalog(c.env, c.get('s'), q, c.get('user'), 24, c.get('market'));
-  return c.json({ ok: true, items: [...res.groups.map((g) => tileOfGroup(c, g)), ...res.packs.map((v) => tileOfPack(c, v))] });
+  return c.json({ ok: true, items: stockFirst([...res.groups.map((g) => tileOfGroup(c, g)), ...res.packs.map((v) => tileOfPack(c, v))]) });
 });
 
 /** Price of a pack for a quantity (and promo code), as checkout will charge it. */
