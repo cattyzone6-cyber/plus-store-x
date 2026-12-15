@@ -7,6 +7,7 @@ import { api, type Category, type Group, type Pack } from '@base/lib/api';
 import { useBoot } from '@base/lib/boot';
 import { ErrorBox } from '@base/components/ui';
 import { deliveryLabel } from '@base/lib/delivery';
+import { packLabel } from '@base/lib/packName';
 import { BackLink } from '@base/pages/Category';
 import { BuyPanel, ProductSkeleton } from '@base/pages/Product';
 import { useTx } from '../components/Layout';
@@ -110,7 +111,7 @@ function ProductView({ title, description, image, emoji, packs, category }: {
                       </span>
                       <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[14px] font-bold text-white">
                         <Clock size={14} className="shrink-0 text-accent/70" />
-                        <span className="truncate">{p.name}</span>
+                        <span className="min-w-0 break-words leading-snug">{packLabel(p.name, title)}</span>
                         {p.sold_out && <span className="shrink-0 text-[11.5px] font-normal text-white/50">· {t('sold_out')}</span>}
                       </span>
                       <span className="shrink-0 text-end">
