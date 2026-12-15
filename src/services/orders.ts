@@ -62,7 +62,7 @@ export interface CreateOrderInput {
   quantity: number;
   inputs?: Record<string, unknown>;
   promoCode?: string | null;
-  channel?: 'bot' | 'api';
+  channel?: 'bot' | 'api' | 'web';
   idempotencyKey?: string | null;
 }
 
@@ -441,7 +441,8 @@ export async function deliverOrder(
     }
   }
 
-  if (updated.channel === 'bot') await sendDeliveryMessage(app, updated);
+  // web orders: the customer signed in with Telegram, so the bot also tells them (when it may)
+  if (updated.channel !== 'api') await sendDeliveryMessage(app, updated);
 
   await notifyAdmins(env, 'new_order',
     `🛒 <b>New order ${updated.code}</b>\n${updated.product_name} × ${updated.delivered_qty} — $${Number(updated.total).toFixed(2)}${updated.cost_total != null ? ` (cost $${Number(updated.cost_total).toFixed(2)})` : ''}\nUser: <code>${updated.user_id}</code>${opts.adminId ? '\n<i>delivered by admin</i>' : ''}`);

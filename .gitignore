@@ -8,6 +8,7 @@ node_modules/
 !.env.example
 dist/
 public/admin/
+public/store/
 supabase/.temp/
 supabase/.branches/
 *.log

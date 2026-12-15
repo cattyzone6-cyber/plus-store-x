@@ -360,6 +360,7 @@ export default function SettingsPage() {
     { value: 'payments', label: tx('Payments', 'المدفوعات') }, { value: 'rewards', label: tx('Referral & cashback', 'الإحالة والكاش باك') },
     { value: 'warranty', label: tx('Warranty & support', 'الضمان والدعم') }, { value: 'notifications', label: tx('Notifications', 'الإشعارات') },
     { value: 'sales', label: tx('Sales tools', 'أدوات البيع') },
+    { value: 'website', label: tx('Website', 'الموقع') },
     { value: 'landing', label: tx('Landing page', 'الصفحة الرئيسية') }, { value: 'texts', label: tx('Texts', 'النصوص') },
   ];
 
@@ -576,6 +577,18 @@ export default function SettingsPage() {
             { path: 'restock_cooldown_hours', label: tx('Same product restock alert at most every (hours)', 'تنبيه عودة التوفر للمنتج نفسه مرة كل (ساعات) كحد أقصى'), type: 'number' },
             { path: 'favorite_drop_percent', label: tx('Favorite price drop alert at (%)', 'تنبيه انخفاض سعر المفضلة عند (%)'), type: 'number', hint: tx('Message a customer when a saved favorite gets at least this much cheaper. 0 = off', 'رسالة للزبون عندما ينخفض سعر منتج في مفضلته بهذه النسبة على الأقل. 0 = إيقاف') },
           ]} />
+        )}
+
+        {section === 'website' && (
+          <Section title={tx('Store website', 'موقع المتجر')} section="website" settings={s}
+            extra={<p className="mb-4 text-sm text-ink-400">{tx(
+              'Each market opens on the hosts set in Markets (e.g. Global → plustorex.store, Syria → sy.plustorex.store). Every other host (bot.plustorex.store) shows the bot landing page. Customers sign in with Telegram: in @BotFather run /setdomain for each market bot with its host.',
+              'يفتح كل سوق على النطاقات المحددة في صفحة الأسواق (مثلاً العالمي → plustorex.store، سوريا → sy.plustorex.store). أي نطاق آخر (bot.plustorex.store) يعرض صفحة البوت. يسجّل الزبائن الدخول عبر تيليجرام: نفّذ ‎/setdomain في ‎@BotFather لكل بوت سوق مع نطاقه.')}</p>}
+            fields={[
+              yesNo(tx('Website enabled', 'تفعيل الموقع'), 'enabled'),
+              { path: 'cookie_domain', label: tx('Shared sign-in domain', 'نطاق تسجيل الدخول المشترك'), hint: tx('Optional, e.g. plustorex.store. Empty = worked out from the market hosts.', 'اختياري، مثل plustorex.store. فارغ = يُستنتج من نطاقات الأسواق.') },
+              { path: 'landing_url', label: tx('Bot landing page address', 'عنوان صفحة البوت'), hint: tx('e.g. https://bot.plustorex.store — linked from the site footer', 'مثل https://bot.plustorex.store — يظهر رابطه أسفل الموقع') },
+            ]} />
         )}
 
         {section === 'landing' && (

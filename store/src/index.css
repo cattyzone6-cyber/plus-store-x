@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --accent: 37 99 235;
+  color-scheme: light dark;
+}
+
+html, body, #root { min-height: 100%; }
+
+body {
+  @apply bg-paper text-zinc-900 antialiased dark:bg-paper-dark dark:text-zinc-100;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@layer components {
+  .panel { @apply rounded-3xl border border-line bg-card dark:border-line-dark dark:bg-card-dark; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-semibold transition active:scale-[.98] disabled:pointer-events-none disabled:opacity-50; }
+  .btn-primary { @apply btn bg-accent text-white shadow-sm shadow-accent/30 hover:brightness-110; }
+  .btn-soft { @apply btn bg-accent/10 text-accent hover:bg-accent/15; }
+  .btn-ghost { @apply btn border border-line bg-card hover:bg-zinc-50 dark:border-line-dark dark:bg-card-dark dark:hover:bg-white/5; }
+  .field { @apply w-full rounded-2xl border border-line bg-white px-4 py-3 text-sm outline-none transition placeholder:text-muted focus:border-accent focus:ring-4 focus:ring-accent/10 dark:border-line-dark dark:bg-black/20; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold; }
+  .muted { @apply text-muted dark:text-muted-dark; }
+  .rich b, .rich strong { @apply font-semibold; }
+  .rich code { @apply rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/10; }
+  .rich blockquote { @apply my-2 border-s-4 border-accent/40 ps-3; }
+  .rich a { @apply text-accent underline; }
+}

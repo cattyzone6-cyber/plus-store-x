@@ -10,6 +10,8 @@ import { paymentWebhooks } from './http/webhooks';
 import { adminApi } from './http/admin';
 import { resellerApi } from './http/reseller';
 import { landing } from './http/landing';
+import { storeApi } from './web/api';
+import { serveStore } from './web/serve';
 import { runCron, runCronStep, stepsDue } from './cron';
 import { callInternal, captureLoopback, hasLoopback, isInternalRequest } from './lib/loopback';
 
@@ -70,6 +72,9 @@ app.route('/api/admin', adminApi);
 // Public reseller API (customers' API keys)
 app.route('/api/v1', resellerApi);
 
+// Store website API (React app in store/); answers only on a market's site
+app.route('/api/store', storeApi);
+
 // Admin panel SPA: real files are served by the assets binding before the worker runs;
 // deep links (/admin/orders/123) fall back to index.html.
 app.get('/admin', (c) => c.redirect('/admin/'));
@@ -78,6 +83,10 @@ app.get('/admin/*', async (c) => {
   url.pathname = '/admin/index.html';
   return c.env.ASSETS.fetch(new Request(url.toString(), c.req.raw));
 });
+
+// Store website: a market's hosts (plustorex.store, sy.plustorex.store) serve the React store;
+// every other host (bot.plustorex.store, workers.dev) keeps the bot landing page below.
+app.use('*', serveStore);
 
 // Landing page (/, /ar)
 app.route('/', landing);

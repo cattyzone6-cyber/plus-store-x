@@ -5,20 +5,22 @@
   "description": "Telegram digital store bot (multi-provider) on Cloudflare Workers + Supabase, with admin panel and landing page",
   "type": "module",
   "workspaces": [
-    "admin"
+    "admin",
+    "store"
   ],
   "scripts": {
-    "build": "npm run build -w admin",
+    "build": "npm run build -w admin && npm run build -w store",
     "dev": "wrangler dev",
     "dev:poll": "node scripts/dev-poll.mjs",
     "dev:admin": "npm run dev -w admin",
     "deploy": "npm run build && wrangler deploy",
-    "typecheck": "tsc --noEmit && npm run typecheck -w admin",
+    "typecheck": "tsc --noEmit && npm run typecheck -w admin && npm run typecheck -w store",
     "test": "vitest run",
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
     "db:push": "supabase db push",
-    "gen:key": "node scripts/gen-key.mjs"
+    "gen:key": "node scripts/gen-key.mjs",
+    "dev:store": "npm run dev -w store"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
