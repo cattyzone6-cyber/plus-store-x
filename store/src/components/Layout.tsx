@@ -55,9 +55,9 @@ export function SearchBox({ className = '', autoFocus = false, big = false }: { 
 
 function BottomNav() {
   const { boot, t } = useBoot();
-  const item = (to: string, icon: ReactNode, label: string, end = false) => (
+  const item = (to: string, icon: ReactNode, label: string, end = false, highlight = true) => (
     <NavLink to={to} end={end} className={({ isActive }) =>
-      `flex flex-1 flex-col items-center gap-1 pb-1.5 pt-2.5 text-[11px] font-semibold transition ${isActive ? 'text-accent' : 'text-muted'}`}>
+      `flex flex-1 flex-col items-center gap-1 pb-1.5 pt-2.5 text-[11px] font-semibold transition ${isActive && highlight ? 'text-accent' : 'text-muted'}`}>
       {icon}
       {label}
     </NavLink>
@@ -67,7 +67,7 @@ function BottomNav() {
       <div className="mx-auto flex max-w-md">
         {item('/', <Home className="h-[22px] w-[22px]" />, t('nav_home'), true)}
         {item('/search', <Search className="h-[22px] w-[22px]" />, t('search_title'))}
-        {item(boot.user ? '/topup' : '/login', <Wallet className="h-[22px] w-[22px]" />, t('nav_wallet'))}
+        {item(boot.user ? '/topup' : '/login?next=%2Ftopup', <Wallet className="h-[22px] w-[22px]" />, t('nav_wallet'), false, !!boot.user)}
         {item(boot.user ? '/account' : '/login', <UserRound className="h-[22px] w-[22px]" />, boot.user ? t('nav_account') : t('nav_sign_in'))}
       </div>
     </nav>

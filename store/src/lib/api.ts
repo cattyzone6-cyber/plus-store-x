@@ -51,7 +51,7 @@ export interface Boot {
   redirect: string | null;
   signup_pending: { first_name: string; username: string } | null;
   maintenance: boolean;
-  user: { id: number; name: string; username: string | null; balance: number; balance_label: string } | null;
+  user: { id: number; name: string; username: string | null; email: string | null; telegram: boolean; balance: number; balance_label: string } | null;
 }
 
 export interface Tile {

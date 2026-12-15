@@ -5,7 +5,8 @@ import { ChevronLeft, ChevronRight, LogOut, Plus, Receipt, Send, Wallet } from '
 import { api, DEPOSIT_OPEN, ORDER_OPEN, type Deposit, type Order } from '../lib/api';
 import { useBoot } from '../lib/boot';
 import { fmtDate } from '../lib/i18n';
-import { ErrorBox, Skeleton } from '../components/ui';
+import { ErrorBox, Skeleton, useToast } from '../components/ui';
+import { TelegramButton } from '../components/TelegramFlow';
 
 interface Account {
   balance: number;
@@ -47,6 +48,7 @@ export function AccountPage() {
   const { boot, t, lang, money } = useBoot();
   const nav = useNavigate();
   const qc = useQueryClient();
+  const toast = useToast();
   const [tab, setTab] = useState<'orders' | 'topups'>('orders');
   const Chev = lang === 'ar' ? ChevronLeft : ChevronRight;
   const acc = useQuery({ queryKey: ['account', lang], queryFn: () => api<Account>('/account') });
@@ -68,9 +70,25 @@ export function AccountPage() {
         <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-accent font-display text-xl font-bold text-accent-fg">{boot.user?.name.trim()[0]?.toUpperCase()}</span>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-2xl font-bold sm:text-3xl">{t('account_hi', { name: boot.user?.name.split(' ')[0] ?? '' })}</h1>
-          <div className="text-sm text-muted">{boot.user?.username ? `@${boot.user.username}` : ''}{boot.regions.length > 1 && a ? `${boot.user?.username ? ' · ' : ''}${a.market.name}` : ''}</div>
+          <div className="truncate text-sm text-muted" dir="auto">
+            {[boot.user?.username ? `@${boot.user.username}` : '', boot.user?.email ?? '', boot.regions.length > 1 && a ? a.market.name : ''].filter(Boolean).join(' · ')}
+          </div>
         </div>
       </header>
+
+      {/* email-only account: connect Telegram (order messages, same wallet in the bot) */}
+      {boot.user && !boot.user.telegram && boot.market.bot && (
+        <section className="flex flex-col gap-4 rounded-[22px] border border-[#229ED9]/40 bg-[#229ED9]/[.07] p-5 sm:flex-row sm:items-center">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#229ED9] text-white"><Send className="h-5 w-5" /></span>
+          <div className="flex-1">
+            <div className="font-display text-lg font-semibold">{t('acct_connect_title')}</div>
+            <p className="mt-0.5 text-sm leading-relaxed text-muted">{t('acct_connect_sub')}</p>
+          </div>
+          <div className="sm:w-56">
+            <TelegramButton kind="link" label={t('acct_connect_btn')} onDone={() => { void qc.invalidateQueries(); toast(t('acct_connected')); }} />
+          </div>
+        </section>
+      )}
 
       {/* wallet */}
       <section className="relative overflow-hidden rounded-[22px] border border-line bg-surface p-6">

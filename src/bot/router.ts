@@ -16,6 +16,8 @@ import { askSearch, runSearch } from './handlers/search';
 import { onRateCallback, onRatingComment, showBestSellers } from './handlers/sales';
 import { askBuyBundle, onToggleFavorite, payBundle, showBundle, showBundles, showFavorites } from './handlers/bundles';
 import { endSupportChat, onSupportChatMessage, showFaq, showFaqAnswer, startSupportChat } from './handlers/customer';
+import { onWebLinkCancel, onWebLinkConfirm, showWebLink } from './handlers/webLink';
+import { isLinkPayload } from '../web/accounts';
 import { CHAT_TTL_MS } from '../services/customer';
 import { cmdAdmin, cmdEmoji, cmdSetEmoji, isAdminState, onAdminCallback, onAdminMessage } from './admin';
 import { onAdminNav, showAdminHome } from './adminHome';
@@ -45,6 +47,8 @@ export async function onCallback(ctx: BotContext, data: string, botUsername: str
 
   switch (head) {
     case 'noop': return answer(ctx);
+    case 'wl': return onWebLinkConfirm(ctx, a);
+    case 'wlx': return onWebLinkCancel(ctx);
     case 'home': return showHome(ctx);
     case 'shop': return showShop(ctx);
     case 'sc': return showShop(ctx, a);
@@ -186,7 +190,7 @@ async function onStart(ctx: BotContext, payload: string): Promise<void> {
 
 /** True for payloads that open a screen (worth remembering across the language / join gates). */
 export function isDeepLink(payload: string): boolean {
-  return payload === 'shop' || (/^[cgp]_/.test(payload) && UUID.test(payload.slice(2)));
+  return payload === 'shop' || (/^[cgp]_/.test(payload) && UUID.test(payload.slice(2))) || isLinkPayload(payload);
 }
 
 /**
@@ -207,6 +211,7 @@ async function afterLanguage(ctx: BotContext, pendingLink: string): Promise<void
 
 /** Deep links from the landing page, channel posts and alerts. */
 export async function openStartPayload(ctx: BotContext, payload: string): Promise<void> {
+  if (isLinkPayload(payload)) return showWebLink(ctx, payload); // website sign-in / connect
   if (payload === 'shop') return showShop(ctx);
   if (payload.startsWith('c_') && UUID.test(payload.slice(2))) return showCategory(ctx, payload.slice(2));
   if (payload.startsWith('g_') && UUID.test(payload.slice(2))) return showGroup(ctx, payload.slice(2));
