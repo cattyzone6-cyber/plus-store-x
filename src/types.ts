@@ -13,6 +13,8 @@ export interface UserRow {
   email?: string | null;
   /** market slug (docs/MARKETS.md); 'global' when markets are off */
   market?: string;
+  /** may shop in every market: each bot and site at its own prices, one wallet (migration 20261218000001) */
+  all_markets?: boolean;
   username: string | null;
   first_name: string | null;
   last_name: string | null;
@@ -182,6 +184,8 @@ export interface MarketPrice {
   price?: number | null;
   /** not sold in this market */
   hidden?: boolean;
+  /** sold in a market with its own catalog (MarketConfig.own_catalog), where products are off unless listed */
+  listed?: boolean;
 }
 
 export interface ProductRow {

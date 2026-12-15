@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Headphones, Minus, Plus, Send, ShieldCheck, Tag, Wallet, Zap } from 'lucide-react';
+import { Check, Clock, Headphones, Minus, Plus, Send, ShieldCheck, Tag, Wallet, Zap } from 'lucide-react';
+import { deliveryLabel, deliveryText } from '../lib/delivery';
 import { api, newKey, type Category, type Group, type Order, type Pack } from '../lib/api';
 import { useBoot } from '../lib/boot';
 import { qtyDiscount } from '../lib/money';
@@ -51,7 +52,7 @@ export function ProductPage() {
 function ProductView({ title, description, image, emoji, packs, category }: {
   title: string; description: string; image: string | null; emoji: string | null; packs: Pack[]; category: Category | null;
 }) {
-  const { t } = useBoot();
+  const { t, lang } = useBoot();
   const firstLive = packs.find((p) => !p.sold_out) ?? packs[0];
   const [selId, setSelId] = useState(firstLive?.id);
   const sel = packs.find((p) => p.id === selId) ?? firstLive;
@@ -74,7 +75,7 @@ function ProductView({ title, description, image, emoji, packs, category }: {
           <h1 className="text-[2rem] font-bold leading-[1.05] sm:text-5xl">{title}</h1>
           {sel && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <span className="chip border border-line text-ink"><Zap className="h-3.5 w-3.5 text-accent" /> {t('instant')}</span>
+              <span className="chip border border-line text-ink">{sel.manual ? <Clock className="h-3.5 w-3.5 text-accent" /> : <Zap className="h-3.5 w-3.5 text-accent" />} {deliveryLabel(t, lang, sel)}</span>
               <span className="chip border border-line text-ink">
                 <ShieldCheck className="h-3.5 w-3.5 text-accent" /> {sel.warranty_days > 0 ? t('warranty_days', { n: sel.warranty_days }) : t('no_warranty')}
               </span>
@@ -120,9 +121,9 @@ function ProductView({ title, description, image, emoji, packs, category }: {
 }
 
 export function Details({ text, pack }: { text: string; pack: Pack | undefined }) {
-  const { t } = useBoot();
+  const { t, lang } = useBoot();
   const rows = [
-    { icon: <Zap className="h-5 w-5" />, title: t('instant'), text: t('delivery_instant_d') },
+    { icon: pack?.manual ? <Clock className="h-5 w-5" /> : <Zap className="h-5 w-5" />, title: deliveryLabel(t, lang, pack), text: deliveryText(t, pack) },
     { icon: <ShieldCheck className="h-5 w-5" />, title: pack && pack.warranty_days > 0 ? t('warranty_days', { n: pack.warranty_days }) : t('no_warranty'),
       text: pack && pack.warranty_days > 0 ? t('delivery_warranty_d', { n: pack.warranty_days }) : t('delivery_nowarranty_d') },
     { icon: <Headphones className="h-5 w-5" />, title: t('trust_support'), text: t('delivery_support_d') },

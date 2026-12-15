@@ -19,9 +19,10 @@ vi.mock('../src/lib/db', async (orig) => {
 
 import { DEFAULT_SETTINGS, type AppSettings, type MarketConfig } from '../src/lib/settings';
 import {
-  applyMarketPrice, getMarket, marketAllowsMethod, marketBotLink, marketBotToken, marketEnv, marketForHost, marketList, marketOfUpdate, marketWebhookSecret, multiMarket,
-  needsRegionPick, regionChoices, userMarket,
+  applyMarketPrice, asShopper, getMarket, hiddenInMarket, marketAllowsMethod, marketBotLink, marketBotToken, marketEnv, marketForHost, marketList, marketOfUpdate, marketWebhookSecret, multiMarket,
+  needsRegionPick, regionChoices, shoppingMarket, userMarket,
 } from '../src/lib/markets';
+import { nameArt } from '../store/src/lib/nameArt';
 import { botUsernameOf } from '../src/web/hosts';
 import { applyRounding } from '../src/lib/money';
 import { buildOption, priceProduct } from '../src/services/pricing';
@@ -199,5 +200,52 @@ describe('a market on the main bot', () => {
     const sy = getMarket(shared(), 'sy');
     expect(marketBotLink(shared(), sy)).toBe('https://t.me/PlusStoreXbot');
     expect(botUsernameOf(shared(), sy)).toBe('PlusStoreXbot');
+  });
+});
+
+describe('own catalog and every-market customers', () => {
+  const own = { ...SY, own_catalog: true };
+  const p = (mp?: ProductRow['market_prices']) => ({ market_prices: mp ?? null }) as unknown as ProductRow;
+
+  it('a market with its own catalog sells only the products listed for it', () => {
+    expect(hiddenInMarket(p(), own)).toBe(true);
+    expect(hiddenInMarket(p({ sy: { listed: true } }), own)).toBe(false);
+    expect(hiddenInMarket(p({ sy: { listed: true, hidden: true } }), own)).toBe(true);
+    expect(hiddenInMarket(p({ sy: { price: 9 } }), own)).toBe(true);
+    // other markets are unchanged: everything shows unless hidden there
+    expect(hiddenInMarket(p({ sy: { listed: true } }), GLOBAL)).toBe(false);
+    expect(hiddenInMarket(p({ global: { hidden: true } }), GLOBAL)).toBe(true);
+    expect(hiddenInMarket(p(), SY)).toBe(false);
+    expect(hiddenInMarket(p(), null)).toBe(false);
+  });
+
+  it('an every-market customer shops in the market they are in; others stay in their own', () => {
+    const s = settings();
+    const sy = getMarket(s, 'sy');
+    const global = getMarket(s, 'global');
+    expect(shoppingMarket(s, { market: 'global', all_markets: true }, sy).slug).toBe('sy');
+    expect(shoppingMarket(s, { market: 'sy', all_markets: true }, global).slug).toBe('global');
+    expect(shoppingMarket(s, { market: 'global', all_markets: false }, sy).slug).toBe('global');
+    expect(shoppingMarket(s, { market: 'sy' }, global).slug).toBe('sy');
+    // markets off: always Global
+    expect(shoppingMarket(settings(false), { market: 'sy', all_markets: true }, sy).slug).toBe('global');
+  });
+
+  it('asShopper swaps in the shopping market and keeps the row when nothing changes', () => {
+    const s = settings();
+    const u = { id: 1, market: 'global', all_markets: true };
+    expect(asShopper(s, u, getMarket(s, 'sy'))).toEqual({ id: 1, market: 'sy', all_markets: true });
+    expect(asShopper(s, u, getMarket(s, 'global'))).toBe(u);
+    const plain = { id: 2, market: 'sy', all_markets: false };
+    expect(asShopper(s, plain, getMarket(s, 'global'))).toBe(plain);
+  });
+});
+
+describe('name pictures', () => {
+  it('skips the Arabic article in the tile letter', () => {
+    expect(nameArt('التعليم').initial).toBe('ت');
+    expect(nameArt('البطاقات الرقمية').initial).toBe('ب');
+    expect(nameArt('ألعاب').initial).toBe('أ');
+    expect(nameArt('ChatGPT Plus').initial).toBe('C');
   });
 });

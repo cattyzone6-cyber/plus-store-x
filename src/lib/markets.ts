@@ -112,8 +112,29 @@ export function marketPriceOf(product: Pick<ProductRow, 'market_prices'>, slug: 
   return v && typeof v === 'object' ? v : null;
 }
 
+/** Not sold in this market: hidden there, or not listed in a market with its own catalog. */
 export function hiddenInMarket(product: Pick<ProductRow, 'market_prices'>, m: MarketConfig | null | undefined): boolean {
-  return !!(m && marketPriceOf(product, m.slug)?.hidden);
+  if (!m) return false;
+  const mp = marketPriceOf(product, m.slug);
+  if (mp?.hidden) return true;
+  return !!m.own_catalog && !mp?.listed;
+}
+
+/**
+ * The market a customer shops in at a bot or site of market `here`: their own market, or `here`
+ * when they may use every market (UserRow.all_markets).
+ */
+export function shoppingMarket(s: AppSettings, user: Pick<UserRow, 'market' | 'all_markets'>, here: MarketConfig): MarketConfig {
+  return user.all_markets && multiMarket(s) ? here : userMarket(s, user);
+}
+
+/**
+ * The customer as seen inside one bot update or site request: a customer of every market gets the
+ * market they are shopping in, so prices, payment methods, orders and top-ups follow it. Never saved.
+ */
+export function asShopper<T extends Pick<UserRow, 'market' | 'all_markets'>>(s: AppSettings, user: T, here: MarketConfig): T {
+  const m = shoppingMarket(s, user, here);
+  return m.slug === (user.market || DEFAULT_MARKET) ? user : { ...user, market: m.slug };
 }
 
 /**

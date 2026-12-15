@@ -138,7 +138,7 @@ const productSchema = z.object({
   // per market (docs/MARKETS.md): a set price and/or hidden there
   market_prices: z.record(
     z.string().regex(/^[a-z0-9][a-z0-9-]{0,19}$/),
-    z.object({ price: z.number().min(0).max(100_000).nullable().optional(), hidden: z.boolean().optional() }),
+    z.object({ price: z.number().min(0).max(100_000).nullable().optional(), hidden: z.boolean().optional(), listed: z.boolean().optional() }),
   ).optional(),
 });
 
@@ -194,6 +194,15 @@ catalogRoutes.get('/products', async (c) => {
   const group = c.req.query('group_id');
   if (group === 'none') q = q.is('group_id', null);
   else if (group) q = q.eq('group_id', group);
+  // sold in a market (docs/MARKETS.md): listed there when it has its own catalog, else not hidden there
+  const mk = c.req.query('market');
+  if (mk && /^[a-z0-9][a-z0-9-]{0,19}$/.test(mk)) {
+    const m = (s.markets?.list ?? []).find((x) => x.slug === mk);
+    const notHidden = `market_prices->${mk}->>hidden.is.null,market_prices->${mk}->>hidden.neq.true`;
+    q = c.req.query('market_out') === '1'
+      ? (m?.own_catalog ? q.or(`market_prices->${mk}->>listed.is.null,market_prices->${mk}->>listed.neq.true,market_prices->${mk}->>hidden.eq.true`) : q.eq(`market_prices->${mk}->>hidden`, 'true'))
+      : (m?.own_catalog ? q.eq(`market_prices->${mk}->>listed`, 'true').or(notHidden) : q.or(notHidden));
+  }
   const res = await q.range(from, to);
   const rows = check(res) as ProductRow[];
   const views = await viewProducts(c.env, s, rows, null);
@@ -322,10 +331,30 @@ catalogRoutes.post('/products/reorder', ownerOnly, async (c) => {
 catalogRoutes.post('/products/bulk', ownerOnly, async (c) => {
   const b = await body(c, z.object({
     ids: z.array(z.string().uuid()).min(1).max(1000),
-    action: z.enum(['move', 'show', 'hide', 'feature', 'unfeature', 'delete', 'group']),
+    action: z.enum(['move', 'show', 'hide', 'feature', 'unfeature', 'delete', 'group', 'market']),
     category_id: z.string().uuid().nullable().optional(),
     group_id: z.string().uuid().nullable().optional(),
+    // action 'market': sell in a market, hide there, or back to its default (a set price stays)
+    market: z.string().regex(/^[a-z0-9][a-z0-9-]{0,19}$/).optional(),
+    market_mode: z.enum(['sell', 'hide', 'default']).optional(),
   }));
+  if (b.action === 'market') {
+    if (!b.market || !b.market_mode) fail(422, 'market and market_mode are required');
+    const rows = check(await db(c.env).from('products').select('id,name_en,market_prices').in('id', b.ids)) as Pick<ProductRow, 'id' | 'name_en' | 'market_prices'>[];
+    const slug = b.market!;
+    const payload = rows.map((r) => {
+      const all = { ...(r.market_prices ?? {}) };
+      const { hidden: _h, listed: _l, ...rest } = all[slug] ?? {};
+      const next = b.market_mode === 'sell' ? { ...rest, listed: true } : b.market_mode === 'hide' ? { ...rest, hidden: true } : rest;
+      if (Object.keys(next).length) all[slug] = next;
+      else delete all[slug];
+      return { id: r.id, name_en: r.name_en, market_prices: all };
+    });
+    // bulk upsert (see /products/reorder): one round trip for all rows
+    if (payload.length) check(await db(c.env).from('products').upsert(payload, { onConflict: 'id' }));
+    await log(c, 'product.bulk_market', 'products', `${payload.length}`, { ids: b.ids, market: slug, mode: b.market_mode });
+    return c.json({ ok: true, updated: payload.length });
+  }
   if (b.action === 'group') {
     // into a product (its category follows) or out of any product (group_id null)
     const patch = b.group_id ? await withGroupCategory(c.env, { group_id: b.group_id }) : { group_id: null };

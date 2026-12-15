@@ -1,5 +1,5 @@
 import type { AppSettings, MarketConfig } from '../lib/settings';
-import { DEFAULT_MARKET, marketList, userMarket } from '../lib/markets';
+import { DEFAULT_MARKET, marketList, multiMarket, userMarket } from '../lib/markets';
 import type { UserRow } from '../types';
 
 // Which host serves what (docs/WEBSITE.md):
@@ -33,8 +33,9 @@ export function marketSiteUrl(m: MarketConfig | null | undefined): string | null
   return h ? `https://${h}` : null;
 }
 
-/** Where a signed-in customer belongs: their market's site (null = no site for it). */
-export function homeSiteFor(s: AppSettings, user: Pick<UserRow, 'market'>): string | null {
+/** Where a signed-in customer belongs: their market's site (null = no site for it, or they may use every site). */
+export function homeSiteFor(s: AppSettings, user: Pick<UserRow, 'market' | 'all_markets'>): string | null {
+  if (user.all_markets && multiMarket(s)) return null;
   return marketSiteUrl(userMarket(s, user));
 }
 

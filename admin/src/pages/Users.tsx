@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { qs } from '../lib/api';
 import { useApi, type Paged } from '../lib/hooks';
 import { useTx } from '../lib/i18n';
@@ -11,7 +11,7 @@ export interface User {
   id: number; username: string | null; first_name: string | null; last_name: string | null; lang: string; balance: number; points: number;
   referrer_id: number | null; referral_earned: number; referrals_count: number; discount_percent: number; total_spent: number;
   total_deposited: number; orders_count: number; is_banned: boolean; ban_reason: string | null; blocked_bot: boolean;
-  note: string | null; joined_at: string; last_seen_at: string; tags?: string[];
+  note: string | null; joined_at: string; last_seen_at: string; tags?: string[]; market?: string; all_markets?: boolean;
 }
 
 export default function Users() {
@@ -22,7 +22,12 @@ export default function Users() {
   const [page, setPage] = useState(1);
   const [tag, setTag] = useState('');
   const tagOptions = useTagOptions();
-  const list = useApi<Paged<User>>(`/users${qs({ q, sort, page, limit: 30, banned: filter === 'banned' ? 'true' : undefined, with_balance: filter === 'balance' ? 'true' : undefined, tag })}`);
+  const [params, setParams] = useSearchParams();
+  const market = params.get('market') ?? '';
+  const st = useApi<{ settings: { markets?: { enabled: boolean; list: { slug: string; name_en: string }[] } } }>('/settings');
+  const markets = st.data?.settings.markets?.enabled && (st.data.settings.markets.list?.length ?? 0) > 1 ? st.data.settings.markets.list : [];
+  const marketName = (slug?: string) => markets.find((m) => m.slug === (slug || 'global'))?.name_en ?? slug ?? 'global';
+  const list = useApi<Paged<User>>(`/users${qs({ q, sort, page, limit: 30, banned: filter === 'banned' ? 'true' : undefined, with_balance: filter === 'balance' ? 'true' : undefined, tag, market })}`);
 
   return (
     <>
@@ -37,6 +42,10 @@ export default function Users() {
             ]} />
             <Select className="sm:max-w-[180px]" value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); }} options={[{ value: '', label: tx('Everyone', 'الجميع') }, { value: 'balance', label: tx('With balance', 'لديهم رصيد') }, { value: 'banned', label: tx('Banned', 'محظورون') }]} />
             <Select className="sm:max-w-[160px]" value={tag} onChange={(e) => { setTag(e.target.value); setPage(1); }} options={[{ value: '', label: tx('Any tag', 'أي وسم') }, ...tagOptions.map((t) => ({ value: t, label: `🏷 ${t}` }))]} />
+            {markets.length > 0 && (
+              <Select className="sm:max-w-[170px]" value={market} onChange={(e) => { const p = new URLSearchParams(params); if (e.target.value) p.set('market', e.target.value); else p.delete('market'); setParams(p); setPage(1); }}
+                options={[{ value: '', label: tx('Any region', 'أي منطقة') }, ...markets.map((m) => ({ value: m.slug, label: m.name_en })), { value: 'all', label: tx('Every market', 'كل الأسواق') }]} />
+            )}
           </div>
         </div>
         {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : (
@@ -47,7 +56,7 @@ export default function Users() {
                   <td className="td max-w-[220px]">
                     <Link to={`/users/${u.id}`} className="block truncate hover:text-gold">{[u.first_name, u.last_name].filter(Boolean).join(' ') || u.id}</Link>
                     <div className="truncate text-xs text-ink-400" dir="ltr">{u.username ? `@${u.username} · ` : ''}{u.id}</div>
-                    <div className="flex gap-1">{u.is_banned && <Badge tone="red">{tx('banned', 'محظور')}</Badge>}{u.blocked_bot && <Badge>{tx('blocked bot', 'حظر البوت')}</Badge>}{u.discount_percent > 0 && <Badge tone="gold"><span dir="ltr">−{u.discount_percent}%</span></Badge>}{(u as { is_reseller?: boolean }).is_reseller && <Badge tone="gold">🏷 {tx('reseller', 'موزّع')}</Badge>}<TagBadges tags={u.tags} /></div>
+                    <div className="flex gap-1">{u.is_banned && <Badge tone="red">{tx('banned', 'محظور')}</Badge>}{u.blocked_bot && <Badge>{tx('blocked bot', 'حظر البوت')}</Badge>}{u.discount_percent > 0 && <Badge tone="gold"><span dir="ltr">−{u.discount_percent}%</span></Badge>}{(u as { is_reseller?: boolean }).is_reseller && <Badge tone="gold">🏷 {tx('reseller', 'موزّع')}</Badge>}{markets.length > 0 && <Badge tone={u.all_markets ? 'gold' : 'blue'}>{u.all_markets ? tx('every market', 'كل الأسواق') : marketName(u.market)}</Badge>}<TagBadges tags={u.tags} /></div>
                   </td>
                   <td className="td">{usd(u.balance)}</td>
                   <td className="td">{usd(u.total_spent)}</td>

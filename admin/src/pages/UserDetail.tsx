@@ -20,25 +20,38 @@ interface Detail {
   referrals: { id: number; username: string | null; first_name: string | null; total_deposited: number; joined_at: string }[];
 }
 
-/** Market of the customer (docs/MARKETS.md): owners move customers between markets. */
-function MarketBox({ userId, market, balance }: { userId: number; market: string; balance: number }) {
+/** Region of the customer (docs/MARKETS.md): owners move customers, or let them shop in every market. */
+function MarketBox({ userId, market, allMarkets, balance }: { userId: number; market: string; allMarkets: boolean; balance: number }) {
   const tx = useTx();
   const { run, busy } = useAction();
-  const st = useApi<{ settings: { markets?: { enabled: boolean; list: { slug: string; name_en: string }[] } } }>('/settings');
+  const st = useApi<{ settings: { markets?: { enabled: boolean; list: { slug: string; name_en: string; name_ar?: string }[] } } }>('/settings');
   const [to, setTo] = useState<string | null>(null);
   const mk = st.data?.settings.markets;
   if (!mk?.enabled || mk.list.length < 2) return null;
   const target = to ?? market;
+  const name = (slug: string) => mk.list.find((m) => m.slug === slug)?.name_en ?? slug;
   const move = () => {
-    if (balance > 0 && !confirm(tx(`This customer has ${usd(balance)} in their wallet. It moves with them and will be spent at the new market's prices. Continue?`, `لدى هذا العميل ${usd(balance)} في محفظته. سينتقل معه ويُصرف بأسعار السوق الجديد. متابعة؟`))) return;
-    void run('market', () => api(`/users/${userId}/market`, { body: { market: target, move_balance: balance > 0 } }), { success: tx('Market changed', 'تم تغيير السوق'), invalidate: [`/users/${userId}`] }).then(() => setTo(null));
+    if (balance > 0 && !confirm(tx(`This customer has ${usd(balance)} in their wallet. It moves with them and will be spent at ${name(target)} prices. Continue?`, `لدى هذا العميل ${usd(balance)} في محفظته. سينتقل معه ويُصرف بأسعار ${name(target)}. متابعة؟`))) return;
+    void run('market', () => api(`/users/${userId}/market`, { body: { market: target, move_balance: balance > 0 } }), { success: tx(`Now in ${name(target)}`, `أصبح في ${name(target)}`), invalidate: [`/users/${userId}`, '/users'] }).then(() => setTo(null));
+  };
+  const setAll = (v: boolean) => {
+    if (v && balance > 0 && !confirm(tx(`One wallet for every market: the ${usd(balance)} here can be spent at any market's prices. Continue?`, `محفظة واحدة لكل الأسواق: يمكن صرف ${usd(balance)} بأسعار أي سوق. متابعة؟`))) return;
+    void run('all', () => api(`/users/${userId}/market`, { body: { market, all_markets: v } }), { success: v ? tx('Can shop in every market', 'يمكنه الشراء من كل الأسواق') : tx(`Only ${name(market)} again`, `${name(market)} فقط مجدداً`), invalidate: [`/users/${userId}`, '/users'] });
   };
   return (
-    <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-ink-800 p-3">
-      <Field className="flex-1" label={tx('Market', 'السوق')} hint={tx('Prices, payment methods and the bot this customer uses.', 'الأسعار وطرق الدفع والبوت الذي يستخدمه العميل.')}>
-        <Select value={target} onChange={(e) => setTo(e.target.value)} options={mk.list.map((m) => ({ value: m.slug, label: `${m.name_en} (${m.slug})` }))} />
-      </Field>
-      <Button variant="primary" disabled={target === market} loading={busy === 'market'} onClick={move}>{tx('Move', 'نقل')}</Button>
+    <div className="mt-3 space-y-3 rounded-lg border border-ink-800 p-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field className="min-w-[180px] flex-1" label={tx('Region', 'المنطقة')} hint={allMarkets
+          ? tx('Their home market: messages like deliveries come from its bot.', 'سوقه الأساسي: الرسائل مثل التسليم تصله من بوته.')
+          : tx('Prices, payment methods, bot and website this customer uses.', 'الأسعار وطرق الدفع والبوت والموقع الذي يستخدمه العميل.')}>
+          <Select value={target} onChange={(e) => setTo(e.target.value)} options={mk.list.map((m) => ({ value: m.slug, label: m.name_en }))} />
+        </Field>
+        <Button variant="primary" disabled={target === market} loading={busy === 'market'} onClick={move}>{tx('Move', 'نقل')}</Button>
+      </div>
+      <div>
+        <Switch checked={allMarkets} disabled={busy === 'all'} onChange={setAll} label={tx('Can shop in every market', 'يمكنه الشراء من كل الأسواق')} />
+        <div className="mt-1 text-xs text-ink-400">{tx('Uses any bot or website at that market\'s prices and payment methods, with one wallet. Off = only their region.', 'يستخدم أي بوت أو موقع بأسعار وطرق دفع ذلك السوق، بمحفظة واحدة. عند الإيقاف: منطقته فقط.')}</div>
+      </div>
     </div>
   );
 }
@@ -112,7 +125,7 @@ export default function UserDetail() {
               </Button>
             </div>
           )}
-          {owner && <MarketBox userId={u.id} market={(u as { market?: string }).market ?? 'global'} balance={Number(u.balance)} />}
+          {owner && <MarketBox userId={u.id} market={u.market ?? 'global'} allMarkets={!!u.all_markets} balance={Number(u.balance)} />}
           {d.referrer && <p className="mt-3 text-sm text-ink-400">{tx('Referred by', 'أحاله')} <Link className="text-gold" to={`/users/${d.referrer.id}`}>{d.referrer.first_name ?? d.referrer.id}</Link></p>}
           {u.ban_reason && <p className="mt-2 text-sm text-red-300">{tx('Ban reason:', 'سبب الحظر:')} {u.ban_reason}</p>}
         </Card>

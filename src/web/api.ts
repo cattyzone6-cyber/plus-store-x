@@ -4,7 +4,7 @@ import type { AppCtx, Env } from '../env';
 import type { CategoryRow, DepositMethod, DepositRow, Lang, OrderRow, ProductGroupRow, ProductRow, UserRow } from '../types';
 import { getSettings, type AppSettings, type MarketConfig } from '../lib/settings';
 import { db, must } from '../lib/db';
-import { DEFAULT_MARKET, displayCurrency, getMarket, marketBotToken, moneyFor, sypRate, userMarket } from '../lib/markets';
+import { DEFAULT_MARKET, asShopper, displayCurrency, getMarket, marketBotToken, moneyFor, shoppingMarket, sypRate, userMarket } from '../lib/markets';
 import { displayToUsd, round2 } from '../lib/money';
 import { pick, t } from '../lib/i18n';
 import {
@@ -109,13 +109,14 @@ storeApi.use('*', async (c, next) => {
   }
 
   const user = await sessionUser(c as unknown as Context<{ Bindings: Env }>);
-  const market = user ? userMarket(s, user) : siteMarket;
+  // a customer shops in their own market, or in this site's when they may use every market
+  const market = user ? shoppingMarket(s, user, siteMarket) : siteMarket;
   const cookieLang = getCookie(c, LANG_COOKIE);
   const lang: Lang = user?.lang ?? (cookieLang === 'ar' || cookieLang === 'en' ? cookieLang
     : (siteMarket.default_lang || langFromCode(c.req.header('accept-language')?.slice(0, 2), s.bot.default_lang)) as Lang);
   c.set('s', s);
   c.set('market', market);
-  c.set('user', user);
+  c.set('user', user ? asShopper(s, user, siteMarket) : null);
   c.set('lang', lang);
   await next();
 });
@@ -430,6 +431,9 @@ function packJson(c: C, v: ProductView) {
     sold_out: v.pricing.soldOut,
     stock: v.pricing.available,
     warranty_days: p.warranty_days || 0,
+    // delivered by the store's team (manual queue), not right after payment
+    manual: p.fulfillment === 'manual' || (v.pricing.route.length > 0 && v.pricing.route.every((o) => o.source.kind === 'manual')),
+    eta_minutes: p.manual_eta_minutes ?? null,
     qty: { min: fixed ?? Math.max(1, p.min_qty), max: fixed ?? Math.max(1, p.max_qty), fixed: fixed ?? null },
     qty_discounts: (p.qty_discounts ?? []).filter((d) => d.min_qty > 1 && d.percent > 0),
     inputs: ask.map((f) => ({
