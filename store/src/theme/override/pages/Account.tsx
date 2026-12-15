@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronLeft, ChevronRight, FileText, Globe, MapPin, MessageCircle, Send, UserRound } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, FileText, Globe, MessageCircle, Send, UserRound } from 'lucide-react';
 import { api } from '@base/lib/api';
 import { useBoot } from '@base/lib/boot';
 import { POLICY_PAGES } from '@base/pages/Policy';
@@ -66,9 +66,9 @@ function Row({ icon, label, hint, children }: { icon: ReactNode; label: string; 
   );
 }
 
-/** Language (with the globe) and the customer's region. */
+/** Language, with the globe. (The region is the site's address, so it is not shown.) */
 function SettingsCard() {
-  const { boot, lang } = useBoot();
+  const { lang } = useBoot();
   const tx = useTx();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -93,8 +93,6 @@ function SettingsCard() {
           {opt('en', 'English')}
         </div>
       </Row>
-      <Row icon={<MapPin size={19} />} label={tx('Region', 'المنطقة')}
-        hint={`${boot.market.name} · ${tx('prices in', 'الأسعار بـ')} ${boot.market.currency}`} />
     </Section>
   );
 }
