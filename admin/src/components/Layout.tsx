@@ -2,12 +2,16 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, LayoutGrid, TrendingUp, Server, FolderTree, Package, ShoppingCart, Hand, Wallet, Users, LifeBuoy, TicketPercent, Gift,
-  PartyPopper, Sparkles, Megaphone, Smile, Settings, ShieldCheck, Cpu, Menu, X, LogOut, Languages, ExternalLink, UserCog, Star, Flame, Globe2,
+  PartyPopper, Sparkles, Megaphone, Smile, Settings, ShieldCheck, Cpu, Menu, X, LogOut, Languages, ExternalLink, UserCog, Star, Flame, Globe2, Store, ListCollapse, ListTree,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useT, type UiKey } from '../lib/i18n';
 import { useApi } from '../lib/hooks';
 import { cx } from './ui';
+
+/** The short menu: the everyday pages only (the full menu is one tap away). */
+const SIMPLE = new Set(['/', '/easy', '/manual', '/orders', '/deposits', '/users', '/tickets', '/settings', '/account']);
+const MENU_KEY = 'admin-menu';
 
 interface NavItem { to: string; key?: UiKey; label?: [en: string, ar: string]; icon: ReactNode; owner?: boolean; badge?: number; /** support sees it when this permission is on */ perm?: string }
 
@@ -15,6 +19,8 @@ export function Layout() {
   const { admin, config, signOut } = useAuth();
   const { t, tx, lang, setLang } = useT();
   const [open, setOpen] = useState(false);
+  const [simple, setSimple] = useState(() => localStorage.getItem(MENU_KEY) === 'simple');
+  const toggleMenu = () => { localStorage.setItem(MENU_KEY, simple ? 'full' : 'simple'); setSimple(!simple); };
   const loc = useLocation();
   const dash = useApi<{ overview: Record<string, number> }>('/dashboard', { refetchInterval: 60_000 });
   const ov = dash.data?.overview ?? {};
@@ -23,6 +29,7 @@ export function Layout() {
   const groups: { title: UiKey; items: NavItem[] }[] = [
     { title: 'store', items: [
       { to: '/', key: 'dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
+      { to: '/easy', label: ['My store', 'متجري'], icon: <Store className="h-4 w-4" />, owner: true },
       { to: '/profit', label: ['Profit', 'الأرباح'], icon: <TrendingUp className="h-4 w-4" />, owner: true },
       { to: '/providers', key: 'providers', icon: <Server className="h-4 w-4" />, owner: true, badge: ov.new_provider_products },
       { to: '/catalog', key: 'catalog', icon: <LayoutGrid className="h-4 w-4" /> },
@@ -66,7 +73,7 @@ export function Layout() {
   const nav = (
     <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-4">
       {groups.map((g) => {
-        const items = g.items.filter((i) => !i.owner || isOwner || (i.perm && admin?.permissions?.[i.perm] === true));
+        const items = g.items.filter((i) => (!i.owner || isOwner || (i.perm && admin?.permissions?.[i.perm] === true)) && (!simple || SIMPLE.has(i.to)));
         if (!items.length) return null;
         return (
           <div key={g.title}>
@@ -90,6 +97,11 @@ export function Layout() {
           </div>
         );
       })}
+      <button type="button" onClick={toggleMenu}
+        className="flex min-h-10 items-center gap-2.5 rounded-lg border border-dashed border-ink-700 px-2 py-2 text-sm text-ink-300 transition hover:border-gold/40 hover:text-gold lg:min-h-0 lg:py-1.5">
+        {simple ? <ListTree className="h-4 w-4" /> : <ListCollapse className="h-4 w-4" />}
+        <span className="flex-1 text-start">{simple ? tx('Show the full menu', 'اعرض القائمة الكاملة') : tx('Short menu (everyday pages)', 'قائمة مختصرة (الأساسيات)')}</span>
+      </button>
     </nav>
   );
 

@@ -4,7 +4,7 @@ import type { AppCtx, Env } from '../env';
 import type { CategoryRow, DepositMethod, DepositRow, Lang, OrderRow, ProductGroupRow, ProductRow, UserRow } from '../types';
 import { getSettings, type AppSettings, type MarketConfig } from '../lib/settings';
 import { db, must } from '../lib/db';
-import { DEFAULT_MARKET, asShopper, displayCurrency, getMarket, marketBotToken, moneyFor, shoppingMarket, sypRate, userMarket } from '../lib/markets';
+import { DEFAULT_MARKET, asShopper, displayCurrency, getMarket, marketBotToken, moneyFor, shoppingMarket, sypRate, userMarket, usesMainBot } from '../lib/markets';
 import { displayToUsd, round2 } from '../lib/money';
 import { pick, t } from '../lib/i18n';
 import {
@@ -151,7 +151,8 @@ storeApi.get('/boot', async (c) => {
   const home = user ? homeSiteFor(s, user) : null;
   const wrongSite = !!(user && here.slug !== market.slug && home);
   const pending = user ? null : await peekPending(c as unknown as Context<{ Bindings: Env }>);
-  const sitesWithStore = s.markets.enabled ? (s.markets.list ?? []).filter((m) => m.active !== false && marketSiteUrl(m)) : [];
+  // the region is picked only on the main (global) site; a market's own site is that region
+  const sitesWithStore = here.slug === DEFAULT_MARKET ? regionSites(s) : [];
   return c.json({
     ok: true,
     lang,
@@ -162,7 +163,8 @@ storeApi.get('/boot', async (c) => {
       accent: /^#[0-9a-f]{6}$/i.test(s.landing.accent_color) ? s.landing.accent_color : '#F5B301',
       support: s.brand.support_username ? `https://t.me/${s.brand.support_username.replace(/^@/, '')}` : null,
       channel: httpUrl(s.brand.channel_url),
-      landing: httpUrl(s.website.landing_url),
+      // the bot landing page is the main bot's: a market with its own bot links to that bot instead
+      landing: usesMainBot(here) ? httpUrl(s.website.landing_url) : null,
     },
     // the store's own words from admin → Settings → Landing page (also on the bot landing page)
     hero: {
@@ -213,6 +215,11 @@ storeApi.post('/lang', async (c) => {
 // Sign-in (Telegram Login Widget) and the region choice of a first sign-in
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Markets with a site of their own, offered as regions at a first sign-in on the main site. */
+function regionSites(s: AppSettings): MarketConfig[] {
+  return s.markets.enabled ? (s.markets.list ?? []).filter((m) => m.active !== false && marketSiteUrl(m)) : [];
+}
+
 storeApi.post('/auth/telegram', async (c) => {
   const s = c.get('s');
   const here = storeMarketForHost(s, new URL(c.req.url).hostname)!;
@@ -230,9 +237,9 @@ storeApi.post('/auth/telegram', async (c) => {
     const home = homeSiteFor(s, existing);
     return c.json({ ok: true, status: 'signed_in', redirect: home && userMarket(s, existing).slug !== here.slug ? home : null });
   }
-  // a new customer: one region choice when there is more than one site, else straight in
-  const regions = s.markets.enabled ? (s.markets.list ?? []).filter((m) => m.active !== false && marketSiteUrl(m)) : [];
-  if (regions.length > 1) {
+  // a new customer: one region choice on the main site when there is more than one site;
+  // a market's own site (e.g. sy.…) signs them straight into that market
+  if (here.slug === DEFAULT_MARKET && regionSites(s).length > 1) {
     await setPending(cc, s, login);
     return c.json({ ok: true, status: 'choose_region' });
   }

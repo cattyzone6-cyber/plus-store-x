@@ -20,7 +20,7 @@ vi.mock('../src/lib/db', async (orig) => {
 import { DEFAULT_SETTINGS, type AppSettings, type MarketConfig } from '../src/lib/settings';
 import {
   applyMarketPrice, asShopper, getMarket, hiddenInMarket, marketAllowsMethod, marketBotLink, marketBotToken, marketEnv, marketForHost, marketList, marketOfUpdate, marketWebhookSecret, multiMarket,
-  needsRegionPick, regionChoices, shoppingMarket, userMarket,
+  needsRegionPick, regionChoices, shoppingMarket, userMarket, withMarketPrice, withSoldIn,
 } from '../src/lib/markets';
 import { nameArt } from '../store/src/lib/nameArt';
 import { packLabel } from '../store/src/lib/packName';
@@ -263,5 +263,26 @@ describe('package labels on a product page', () => {
     expect(packLabel('Family plan', 'YouTube Premium')).toBe('Family plan');
     expect(packLabel('C++ Course (Udemy) · 1 year', 'C++ Course (Udemy)')).toBe('1 year');
     expect(packLabel('1 month', null)).toBe('1 month');
+  });
+});
+
+describe('my store page: per-market price and listing', () => {
+  it('sets and clears a market price without touching other markets', () => {
+    const mp = { global: { hidden: true } };
+    expect(withMarketPrice(mp, 'sy', 20)).toEqual({ global: { hidden: true }, sy: { price: 20 } });
+    expect(withMarketPrice({ sy: { price: 20, listed: true } }, 'sy', null)).toEqual({ sy: { listed: true } });
+    expect(withMarketPrice({ sy: { price: 20 } }, 'sy', 0)).toEqual({});
+    expect(withMarketPrice(null, 'sy', 40.999)).toEqual({ sy: { price: 41 } });
+    expect(mp).toEqual({ global: { hidden: true } });
+  });
+
+  it('lists in an own-catalog market and hides elsewhere', () => {
+    const sy = { slug: 'sy', own_catalog: true };
+    const global = { slug: 'global', own_catalog: false };
+    expect(withSoldIn(null, sy, true)).toEqual({ sy: { listed: true } });
+    expect(withSoldIn({ sy: { listed: true, price: 5 } }, sy, false)).toEqual({ sy: { price: 5 } });
+    expect(withSoldIn({ sy: { hidden: true } }, sy, true)).toEqual({ sy: { listed: true } });
+    expect(withSoldIn(null, global, false)).toEqual({ global: { hidden: true } });
+    expect(withSoldIn({ global: { hidden: true } }, global, true)).toEqual({});
   });
 });
