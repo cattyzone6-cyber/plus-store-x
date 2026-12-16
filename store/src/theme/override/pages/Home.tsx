@@ -107,14 +107,16 @@ export function Home() {
               <SectionTitle eyebrow="FAQ" title={t('faq_title')} />
               <div className="space-y-2">
                 {d.faq.map((f, i) => (
-                  <details key={f.q} className="card-surface group relative rounded-2xl px-5">
-                    {ed && <EditTools className="!top-2.5" onEdit={() => ed.open({ type: 'faq', index: i })} onDelete={() => ed.open({ type: 'removeFaq', index: i, q: f.q })} />}
+                  <div key={f.q} className="relative">
+                  {ed && <EditTools className="!top-2.5" onEdit={() => ed.open({ type: 'faq', index: i })} onDelete={() => ed.open({ type: 'removeFaq', index: i, q: f.q })} />}
+                  <details className="card-surface group rounded-2xl px-5">
                     <summary className={`flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 py-3 text-[15px] font-bold text-white [&::-webkit-details-marker]:hidden ${ed ? 'pe-20' : ''}`}>
                       {f.q}
                       <ChevronDown className="h-5 w-5 shrink-0 text-accent transition group-open:rotate-180" />
                     </summary>
                     <p className="whitespace-pre-line pb-4 text-[14px] leading-relaxed text-white/65">{f.a}</p>
                   </details>
+                  </div>
                 ))}
                 {ed && <AddCard className="!min-h-[88px] w-full" label={tx('New question', 'سؤال جديد')} onClick={() => ed.open({ type: 'faq' })} />}
               </div>
