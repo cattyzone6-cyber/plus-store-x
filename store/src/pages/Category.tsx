@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { api, type Category, type Tile } from '../lib/api';
 import { useBoot } from '../lib/boot';
-import { TileGrid } from '../components/Tiles';
+import { AddProductCard, TileGrid } from '../components/Tiles';
+import { EditPen, useEditor } from '../lib/edit';
 import { Cover, ErrorBox, GridSkeleton, Skeleton } from '../components/ui';
 
 export function BackLink({ to, label }: { to: string; label: string }) {
@@ -19,6 +20,7 @@ export function BackLink({ to, label }: { to: string; label: string }) {
 export function CategoryPage() {
   const { id = '' } = useParams();
   const { boot, t, lang } = useBoot();
+  const ed = useEditor();
   const q = useQuery({
     queryKey: ['category', id, lang, boot.market.slug, boot.user?.id ?? 0],
     queryFn: () => api<{ category: Category; subcategories: Category[]; items: Tile[] }>(`/categories/${encodeURIComponent(id)}`),
@@ -37,6 +39,15 @@ export function CategoryPage() {
         <div className="min-w-0">
           <h1 className="text-3xl font-bold sm:text-4xl">{category.name}</h1>
           <p className="mt-1 text-sm text-muted">{category.description || t('items_count', { n: items.length })}</p>
+          {ed && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <EditPen label={ed.tx('Edit section', 'تعديل القسم')} onClick={() => ed.open({ type: 'section', id: category.id })} />
+              <button type="button" onClick={() => ed.open({ type: 'removeSection', id: category.id, name: category.name })}
+                className="edit-pop inline-flex h-8 items-center gap-1.5 rounded-full border border-red-400/40 px-3 text-[12.5px] font-bold text-red-400 transition hover:bg-red-500/10 active:scale-95">
+                {ed.tx('Remove section', 'شيل القسم')}
+              </button>
+            </div>
+          )}
         </div>
       </header>
       {subcategories.length > 0 && (
@@ -49,7 +60,9 @@ export function CategoryPage() {
           ))}
         </div>
       )}
-      {items.length ? <TileGrid tiles={items} /> : !subcategories.length && <p className="text-muted">{t('home_empty')}</p>}
+      {items.length ? <TileGrid tiles={items} add={{ categoryId: category.id }} />
+        : ed ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"><AddProductCard categoryId={category.id} /></div>
+        : !subcategories.length && <p className="text-muted">{t('home_empty')}</p>}
     </div>
   );
 }

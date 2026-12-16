@@ -11,6 +11,7 @@ import { adminApi } from './http/admin';
 import { resellerApi } from './http/reseller';
 import { landing } from './http/landing';
 import { storeApi } from './web/api';
+import { storeEditApi } from './web/edit';
 import { serveStore } from './web/serve';
 import { runCron, runCronStep, stepsDue } from './cron';
 import { callInternal, captureLoopback, hasLoopback, isInternalRequest } from './lib/loopback';
@@ -74,6 +75,8 @@ app.route('/api/v1', resellerApi);
 
 // Store website API (React app in store/); answers only on a market's site
 app.route('/api/store', storeApi);
+// live editing of a store on its own site, by its owner (admin → My store → Edit on the site)
+app.route('/api/store-edit', storeEditApi);
 
 // Admin panel SPA: real files are served by the assets binding before the worker runs;
 // deep links (/admin/orders/123) fall back to index.html.

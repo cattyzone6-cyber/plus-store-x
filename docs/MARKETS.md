@@ -125,3 +125,28 @@ customer view (the market's site in a frame). It uses `/api/admin/quick*` (owner
   it is hidden in the other markets that sell everything by default.
 - The admin menu has a "short menu" switch (per browser) that keeps only the everyday pages.
 - A market's own site never asks a new customer for a region and links to that market's bot.
+
+## Edit the store on its site (live editing)
+
+The owner can edit a store right on its own website: admin → My store → **Open in edit mode**.
+
+- The admin API (`POST /api/admin/quick/edit-link`) signs a link token for that market's site
+  (2 minutes, HMAC with `ENCRYPTION_KEY`, in the address's `#fragment`, so it never reaches a
+  server log). The site trades it at `POST /api/store-edit/start` for an edit cookie: httpOnly,
+  `SameSite=Strict`, path `/api/store-edit`, 12 hours, for that site's market only
+  (`src/web/edit.ts`, `src/web/editToken.ts`).
+- Every request re-checks that the admin is still an **owner** (cached 60 s). Writes must come from
+  the same site (Origin) as JSON, or as a picture upload.
+- With the cookie the site calls the same endpoints as the My store page (`/api/store-edit/quick*`
+  = `quick.ts`), so both stay one set of rules.
+- On the site (`store/src/lib/edit.tsx`, `store/src/edit/EditLayer.tsx`): a pencil, a **+** and a bin
+  on the hero words, sections, products, packages, prices and questions; every delete asks first.
+  "See as customer" hides the tools; ✕ ends the session. Customers never download the editor
+  (its own chunk, loaded only in an edit session).
+- **Delete means "out of this store"**: a product or a section's products stop selling in this
+  market (`/quick/products/:id/remove`, `/quick/categories/:id/remove`); they stay in the catalog and
+  in other stores, and come back from "Add product". Questions are really deleted.
+- The hero words and questions are the store's (Settings → Landing page and Branding), so they are
+  the same on every site; a line typed in Arabic leaves a different English line alone.
+- A theme (client branch) shows the tools through `TileEditTools` / `TileEditBar` /
+  `AddProductCard` / `ProductEditButtons` and `useEditor()`.

@@ -69,7 +69,7 @@ export default function Dashboard() {
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gold/10 text-gold"><Store className="h-5 w-5" /></span>
           <span className="min-w-0 flex-1">
             <span className="block font-semibold">{tx('My store', 'متجري')}</span>
-            <span className="block text-sm text-ink-400">{tx('Products, prices, sections and a customer view, on one page.', 'المنتجات والأسعار والأقسام ومعاينة كزبون، بصفحة وحدة.')}</span>
+            <span className="block text-sm text-ink-400">{tx('Edit products, prices and sections right on your site, or on one page here.', 'عدّل المنتجات والأسعار والأقسام مباشرة على موقعك، أو بصفحة وحدة هون.')}</span>
           </span>
           <ChevronRight className="h-5 w-5 shrink-0 text-ink-400 rtl:rotate-180" />
         </Link>

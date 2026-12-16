@@ -6,6 +6,7 @@ import { useBoot } from '../lib/boot';
 import { SearchBox } from '../components/Layout';
 import { TileGrid, TileRail, tileHref } from '../components/Tiles';
 import { Cover, ErrorBox, GridSkeleton, SectionHead, Skeleton } from '../components/ui';
+import { AddCard, EditPen, EditTools, useEditor } from '../lib/edit';
 
 function HeroArt({ tiles }: { tiles: Tile[] }) {
   const pick = tiles.slice(0, 4);
@@ -31,6 +32,7 @@ function HeroArt({ tiles }: { tiles: Tile[] }) {
 
 export function Home() {
   const { boot, t, lang } = useBoot();
+  const ed = useEditor();
   const Arrow = lang === 'ar' ? ArrowLeft : ArrowRight;
   const q = useQuery({
     queryKey: ['catalog', lang, boot.market.slug, boot.user?.id ?? 0],
@@ -45,6 +47,7 @@ export function Home() {
         <div className="min-w-0">
           <span className="eyebrow"><span className="dot" />{boot.regions.length > 1 ? `${boot.market.name} · ${boot.market.currency}` : boot.brand.name}</span>
           <h1 className="mt-5 text-[2.6rem] font-bold leading-[1] sm:text-6xl lg:text-7xl">{boot.brand.tagline || t('home_title')}</h1>
+          {ed && <EditPen className="mt-3" label={ed.tx('Edit the words', 'تعديل النص')} onClick={() => ed.open({ type: 'hero' })} />}
           <p className="mt-5 max-w-[52ch] text-base leading-relaxed text-muted sm:text-lg">{t('home_sub')}</p>
           <SearchBox big className="mt-7 max-w-lg" />
           {d && d.categories.length > 0 && (
@@ -55,6 +58,12 @@ export function Home() {
                   {c.name}
                 </Link>
               ))}
+              {ed && (
+                <button type="button" onClick={() => ed.open({ type: 'newSection' })}
+                  className="edit-pop inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-accent/50 px-4 text-sm font-bold text-accent">
+                  + {ed.tx('New section', 'قسم جديد')}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -66,10 +75,10 @@ export function Home() {
 
       {d && (
         <>
-          {d.featured.length > 0 ? (
+          {d.featured.length > 0 || ed ? (
             <section>
               <SectionHead title={t('home_featured')} />
-              <TileGrid tiles={d.featured.slice(0, 10)} />
+              <TileGrid tiles={d.featured.slice(0, 10)} add={{}} />
             </section>
           ) : <p className="text-muted">{t('home_empty')}</p>}
 
@@ -106,19 +115,21 @@ export function Home() {
             )}
           </section>
 
-          {d.faq.length > 0 && (
+          {(d.faq.length > 0 || ed) && (
             <section className="mx-auto max-w-3xl">
               <span className="eyebrow mb-4"><span className="dot" />{t('faq_title')}</span>
               <div className="border-t border-line">
-                {d.faq.map((f) => (
-                  <details key={f.q} className="group border-b border-line">
-                    <summary className="flex min-h-[60px] cursor-pointer list-none items-center justify-between gap-4 py-4 font-display text-lg font-semibold [&::-webkit-details-marker]:hidden">
+                {d.faq.map((f, i) => (
+                  <details key={f.q} className="group relative border-b border-line">
+                    {ed && <EditTools className="!top-3 !end-0" onEdit={() => ed.open({ type: 'faq', index: i })} onDelete={() => ed.open({ type: 'removeFaq', index: i, q: f.q })} />}
+                    <summary className={`flex min-h-[60px] cursor-pointer list-none items-center justify-between gap-4 py-4 font-display text-lg font-semibold [&::-webkit-details-marker]:hidden ${ed ? 'pe-24' : ''}`}>
                       {f.q}
                       <ChevronDown className="h-5 w-5 shrink-0 text-muted transition group-open:rotate-180" />
                     </summary>
                     <p className="whitespace-pre-line pb-5 text-[15px] leading-relaxed text-muted">{f.a}</p>
                   </details>
                 ))}
+                {ed && <AddCard className="mt-4 !min-h-[88px] w-full" label={ed.tx('New question', 'سؤال جديد')} onClick={() => ed.open({ type: 'faq' })} />}
               </div>
             </section>
           )}

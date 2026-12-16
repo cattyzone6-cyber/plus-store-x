@@ -2,12 +2,14 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { CategoryRow, MarketPrice, ProductGroupRow, ProductRow } from '../../types';
 import { db } from '../../lib/db';
-import { getSettings, type AppSettings, type MarketConfig } from '../../lib/settings';
+import { getSettings, saveSettingsSection, type AppSettings, type MarketConfig } from '../../lib/settings';
 import { DEFAULT_MARKET, getMarket, hiddenInMarket, marketList, marketPriceOf, withMarketPrice, withSoldIn } from '../../lib/markets';
 import { loadOptions } from '../../services/catalog';
 import { priceProduct } from '../../services/pricing';
 import { SYNCABLE_FIELDS } from '../../services/sync-fields';
 import { marketSiteUrl } from '../../web/hosts';
+import { signEdit } from '../../web/editToken';
+import { uploadImage } from './config';
 import { body, check, fail, log, requireOwner, type AdminEnv } from './util';
 
 // "My store" (admin → /easy): one simple page to edit a store's sections, products, packs and
@@ -207,6 +209,7 @@ quickRoutes.patch('/quick/packs/:id', async (c) => {
     price: price.nullable().optional(),
     is_active: z.boolean().optional(),
     here: z.boolean().optional(),
+    image_url: z.string().url().max(1000).nullable().optional(),
     lang,
   }));
   const s = await getSettings(c.env);
@@ -228,12 +231,147 @@ quickRoutes.patch('/quick/packs/:id', async (c) => {
     if (b.here && !cur.is_active && b.is_active === undefined) patch.is_active = true;
   }
   if (b.is_active !== undefined) patch.is_active = b.is_active;
+  if (b.image_url !== undefined) patch.image_url = b.image_url;
   if (mp !== (cur.market_prices ?? {})) patch.market_prices = mp;
 
   // an edited name is kept when the provider catalog syncs
   const locked = new Set(cur.locked_fields ?? []);
   for (const f of SYNCABLE_FIELDS) if (f in patch) locked.add(f);
   const row = check(await db(c.env).from('products').update({ ...patch, locked_fields: [...locked] }).eq('id', id).select('*').single()) as ProductRow;
+  // a pack put on sale shows only when its product (group) is on too
+  if (row.is_active && row.group_id && (b.here || b.is_active)) {
+    check(await db(c.env).from('product_groups').update({ is_active: true }).eq('id', row.group_id).eq('is_active', false));
+  }
   await log(c, 'product.update', 'product', id, { ...patch, market: m.slug, via: 'quick' });
   return c.json({ ok: true, product: row });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Take something out of one store (it stays in the catalog and in the other stores)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Every pack of these rows stops selling in market m. */
+async function soldOutOf(c: Parameters<typeof log>[0], m: MarketConfig, packs: ProductRow[]): Promise<number> {
+  let n = 0;
+  for (const p of packs) {
+    if (hiddenInMarket(p, m)) continue;
+    check(await db(c.env).from('products').update({ market_prices: withSoldIn(p.market_prices, m, false) }).eq('id', p.id));
+    n++;
+  }
+  return n;
+}
+
+quickRoutes.post('/quick/products/:id/remove', async (c) => {
+  const id = c.req.param('id');
+  const b = await body(c, z.object({ market: slug }));
+  const s = await getSettings(c.env);
+  const m = marketOf(s, b.market);
+  const packs = check(await db(c.env).from('products').select('*').eq('group_id', id)) as ProductRow[];
+  const n = await soldOutOf(c, m, packs);
+  await log(c, 'group.remove_from_market', 'group', id, { market: m.slug, packs: n, via: 'quick' });
+  return c.json({ ok: true, removed: n });
+});
+
+quickRoutes.post('/quick/categories/:id/remove', async (c) => {
+  const id = c.req.param('id');
+  const b = await body(c, z.object({ market: slug }));
+  const s = await getSettings(c.env);
+  const m = marketOf(s, b.market);
+  // the section and the sections inside it
+  const cats = check(await db(c.env).from('categories').select('id,parent_id')) as { id: string; parent_id: string | null }[];
+  const ids = new Set([id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const x of cats) if (x.parent_id && ids.has(x.parent_id) && !ids.has(x.id)) { ids.add(x.id); grew = true; }
+  }
+  const list = [...ids];
+  const groups = check(await db(c.env).from('product_groups').select('id').in('category_id', list)) as { id: string }[];
+  const [direct, inGroups] = await Promise.all([
+    db(c.env).from('products').select('*').in('category_id', list),
+    groups.length ? db(c.env).from('products').select('*').in('group_id', groups.map((g) => g.id)) : Promise.resolve({ data: [], error: null }),
+  ]);
+  const seen = new Set<string>();
+  const packs = [...(check(direct) as ProductRow[]), ...(check(inGroups) as ProductRow[])].filter((p) => !seen.has(p.id) && !!seen.add(p.id));
+  const n = await soldOutOf(c, m, packs);
+  await log(c, 'category.remove_from_market', 'category', id, { market: m.slug, packs: n, via: 'quick' });
+  return c.json({ ok: true, removed: n });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The store's own words: hero lines and questions (Settings → Landing page, Branding)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const both = (l: 'en' | 'ar', en: string | undefined, ar: string | undefined) => (l === 'ar' ? ar || en : en || ar) ?? '';
+
+function siteText(s: AppSettings, l: 'en' | 'ar') {
+  const faq = s.landing.faq?.length ? s.landing.faq : s.support.faq ?? [];
+  return {
+    tagline: both(l, s.brand.tagline_en, s.brand.tagline_ar),
+    title: both(l, s.landing.title_en, s.landing.title_ar),
+    subtitle: both(l, s.landing.subtitle_en, s.landing.subtitle_ar),
+    // the same order and filter as the store's catalog (src/web/api.ts), with each one's place in the list
+    faq: faq.map((f, i) => ({ i, q: both(l, f.q_en, f.q_ar), a: both(l, f.a_en, f.a_ar) })).filter((f) => f.q && f.a).slice(0, 8),
+  };
+}
+
+quickRoutes.get('/quick/site', async (c) => {
+  const l = c.req.query('lang') === 'en' ? 'en' : 'ar';
+  return c.json({ ok: true, ...siteText(await getSettings(c.env, true), l) });
+});
+
+const line = z.string().trim().max(300);
+const faqOp = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('add'), q: z.string().trim().min(1).max(300), a: z.string().trim().min(1).max(3000) }),
+  z.object({ op: z.literal('set'), i: z.number().int().min(0), q: z.string().trim().min(1).max(300), a: z.string().trim().min(1).max(3000) }),
+  z.object({ op: z.literal('remove'), i: z.number().int().min(0) }),
+]);
+
+/** Text typed in one language: the other keeps its own words unless they were the same. */
+function setText<T extends Record<string, unknown>>(row: T, field: string, l: 'en' | 'ar', value: string): T {
+  const en = String(row[`${field}_en`] ?? '');
+  const ar = String(row[`${field}_ar`] ?? '');
+  const same = en === ar || !(l === 'ar' ? en : ar);
+  return { ...row, [`${field}_${l}`]: value, ...(same ? { [`${field}_${l === 'ar' ? 'en' : 'ar'}`]: l === 'ar' && !en ? '' : value } : {}) };
+}
+
+quickRoutes.patch('/quick/site', async (c) => {
+  const b = await body(c, z.object({ lang, tagline: line.optional(), title: line.optional(), subtitle: z.string().trim().max(1000).optional(), faq: faqOp.optional() }));
+  const s = await getSettings(c.env, true);
+  const l = b.lang;
+  if (b.tagline !== undefined) {
+    await saveSettingsSection(c.env, 'brand', setText(s.brand as unknown as Record<string, unknown>, 'tagline', l, b.tagline) as unknown as AppSettings['brand']);
+  }
+  let landing = s.landing as unknown as Record<string, unknown>;
+  if (b.title !== undefined) landing = setText(landing, 'title', l, b.title);
+  if (b.subtitle !== undefined) landing = setText(landing, 'subtitle', l, b.subtitle);
+  if (b.faq) {
+    // the store shows the bot's questions until it has its own: editing starts from those
+    const faq = [...(s.landing.faq?.length ? s.landing.faq : s.support.faq ?? [])].map((f) => ({ ...f }));
+    const op = b.faq;
+    if (op.op === 'add') faq.push({ q_en: l === 'en' ? op.q : '', a_en: l === 'en' ? op.a : '', q_ar: l === 'ar' ? op.q : '', a_ar: l === 'ar' ? op.a : '' });
+    else if (!faq[op.i]) fail(404, 'Question not found');
+    else if (op.op === 'remove') faq.splice(op.i, 1);
+    else faq[op.i] = setText(setText(faq[op.i] as unknown as Record<string, unknown>, 'q', l, op.q), 'a', l, op.a) as unknown as typeof faq[number];
+    landing = { ...landing, faq };
+  }
+  if (landing !== (s.landing as unknown)) await saveSettingsSection(c.env, 'landing', landing as unknown as AppSettings['landing']);
+  await log(c, 'settings.update', 'settings', 'site_text', { ...b, via: 'quick' });
+  return c.json({ ok: true, ...siteText(await getSettings(c.env, true), l) });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pictures, and the link that opens a store's site in edit mode
+// ─────────────────────────────────────────────────────────────────────────────
+
+quickRoutes.post('/quick/upload', uploadImage);
+
+quickRoutes.post('/quick/edit-link', async (c) => {
+  const b = await body(c, z.object({ market: slug }));
+  const s = await getSettings(c.env);
+  const m = marketOf(s, b.market);
+  const site = marketSiteUrl(m);
+  if (!s.website?.enabled || !site) fail(400, 'This store has no website');
+  const code = await signEdit(c.env, 'link', { a: c.get('admin').user_id, m: m.slug });
+  // in the #fragment: browsers never send it to a server or keep it in referrers
+  return c.json({ ok: true, url: `${site}/#edit=${code}` });
 });
