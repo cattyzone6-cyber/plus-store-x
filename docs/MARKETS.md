@@ -123,7 +123,7 @@ customer view (the market's site in a frame). It uses `/api/admin/quick*` (owner
 - "Remove from this store" un-lists (own catalog) or hides the pack in that market only.
 - A new product or a pack added from the list that was off everywhere is sold only in that market:
   it is hidden in the other markets that sell everything by default.
-- The admin menu has a "short menu" switch (per browser) that keeps only the everyday pages.
+- The admin menu starts short (the everyday pages only); "Advanced mode" at the bottom of the menu shows every page (remembered per browser).
 - A market's own site never asks a new customer for a region and links to that market's bot.
 
 ## Edit the store on its site (live editing)

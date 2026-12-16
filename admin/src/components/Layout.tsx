@@ -9,7 +9,7 @@ import { useT, type UiKey } from '../lib/i18n';
 import { useApi } from '../lib/hooks';
 import { cx } from './ui';
 
-/** The short menu: the everyday pages only (the full menu is one tap away). */
+/** The short menu, shown by default: the everyday pages only ("advanced mode" shows every page). */
 const SIMPLE = new Set(['/', '/easy', '/manual', '/orders', '/deposits', '/users', '/tickets', '/settings', '/account']);
 const MENU_KEY = 'admin-menu';
 
@@ -19,7 +19,8 @@ export function Layout() {
   const { admin, config, signOut } = useAuth();
   const { t, tx, lang, setLang } = useT();
   const [open, setOpen] = useState(false);
-  const [simple, setSimple] = useState(() => localStorage.getItem(MENU_KEY) === 'simple');
+  // the short menu unless this device chose "advanced"
+  const [simple, setSimple] = useState(() => localStorage.getItem(MENU_KEY) !== 'full');
   const toggleMenu = () => { localStorage.setItem(MENU_KEY, simple ? 'full' : 'simple'); setSimple(!simple); };
   const loc = useLocation();
   const dash = useApi<{ overview: Record<string, number> }>('/dashboard', { refetchInterval: 60_000 });
@@ -100,7 +101,7 @@ export function Layout() {
       <button type="button" onClick={toggleMenu}
         className="flex min-h-10 items-center gap-2.5 rounded-lg border border-dashed border-ink-700 px-2 py-2 text-sm text-ink-300 transition hover:border-gold/40 hover:text-gold lg:min-h-0 lg:py-1.5">
         {simple ? <ListTree className="h-4 w-4" /> : <ListCollapse className="h-4 w-4" />}
-        <span className="flex-1 text-start">{simple ? tx('Show the full menu', 'اعرض القائمة الكاملة') : tx('Short menu (everyday pages)', 'قائمة مختصرة (الأساسيات)')}</span>
+        <span className="flex-1 text-start">{simple ? tx('Advanced mode (every page)', 'الوضع المتقدم (كل الصفحات)') : tx('Back to simple mode', 'رجوع للوضع البسيط')}</span>
       </button>
     </nav>
   );
