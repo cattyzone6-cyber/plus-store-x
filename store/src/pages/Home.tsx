@@ -120,14 +120,16 @@ export function Home() {
               <span className="eyebrow mb-4"><span className="dot" />{t('faq_title')}</span>
               <div className="border-t border-line">
                 {d.faq.map((f, i) => (
-                  <details key={f.q} className="group relative border-b border-line">
-                    {ed && <EditTools className="!top-3 !end-0" onEdit={() => ed.open({ type: 'faq', index: i })} onDelete={() => ed.open({ type: 'removeFaq', index: i, q: f.q })} />}
+                  <div key={f.q} className="relative">
+                  {ed && <EditTools className="!top-3 !end-0" onEdit={() => ed.open({ type: 'faq', index: i })} onDelete={() => ed.open({ type: 'removeFaq', index: i, q: f.q })} />}
+                  <details className="group border-b border-line">
                     <summary className={`flex min-h-[60px] cursor-pointer list-none items-center justify-between gap-4 py-4 font-display text-lg font-semibold [&::-webkit-details-marker]:hidden ${ed ? 'pe-24' : ''}`}>
                       {f.q}
                       <ChevronDown className="h-5 w-5 shrink-0 text-muted transition group-open:rotate-180" />
                     </summary>
                     <p className="whitespace-pre-line pb-5 text-[15px] leading-relaxed text-muted">{f.a}</p>
                   </details>
+                  </div>
                 ))}
                 {ed && <AddCard className="mt-4 !min-h-[88px] w-full" label={ed.tx('New question', 'سؤال جديد')} onClick={() => ed.open({ type: 'faq' })} />}
               </div>

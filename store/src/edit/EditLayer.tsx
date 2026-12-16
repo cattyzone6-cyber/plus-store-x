@@ -148,9 +148,9 @@ function SectionSelect({ value, onChange, cats, allowNone = true }: { value: str
 
 function priceInput(v: string, set: (v: string) => void, placeholder: string, label: string) {
   return (
-    <div className="relative w-28 shrink-0">
-      <span className="pointer-events-none absolute inset-y-0 start-3 grid place-items-center text-sm text-muted">$</span>
-      <input className="field !py-2.5 ps-7 text-end tabular-nums" inputMode="decimal" dir="ltr" aria-label={label}
+    <div className="relative w-28 shrink-0" dir="ltr">
+      <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm text-muted">$</span>
+      <input className="field !py-2.5 !pl-7 text-left tabular-nums" inputMode="decimal" aria-label={label}
         value={v} placeholder={placeholder} onChange={(e) => set(e.target.value.replace(/[^0-9.]/g, ''))} />
     </div>
   );
@@ -411,7 +411,8 @@ function NewProductSheet({ categoryId, onClose }: { categoryId: string | null; o
     return d.packs
       .filter((p) => !p.here && !p.manual && !p.paused)
       .filter((p) => !words.length || words.every((w) => `${p.name_en} ${p.name_ar ?? ''} ${p.provider ?? ''}`.toLowerCase().includes(w)))
-      .sort((a, b) => Number(a.sold_out) - Number(b.sold_out))
+      // what can be sold now first
+      .sort((a, b) => Number(a.sold_out || a.available === 0) - Number(b.sold_out || b.available === 0))
       .slice(0, 40);
   }, [d, find]);
 
