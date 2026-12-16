@@ -11,6 +11,7 @@ const Profit = lazy(() => import('./pages/Profit'));
 const Providers = lazy(() => import('./pages/Providers'));
 const ProviderCatalog = lazy(() => import('./pages/ProviderCatalog'));
 const Catalog = lazy(() => import('./pages/Catalog'));
+const Quick = lazy(() => import('./pages/Quick'));
 const Categories = lazy(() => import('./pages/Categories'));
 const Bundles = lazy(() => import('./pages/Bundles'));
 const Reviews = lazy(() => import('./pages/Reviews'));
@@ -52,6 +53,7 @@ export function App() {
           <Route path="profit" element={<OwnerOnly><Profit /></OwnerOnly>} />
           <Route path="providers" element={<OwnerOnly><Providers /></OwnerOnly>} />
           <Route path="providers/:id" element={<OwnerOnly><ProviderCatalog /></OwnerOnly>} />
+          <Route path="easy" element={<OwnerOnly><Quick /></OwnerOnly>} />
           <Route path="catalog" element={<Catalog />} />
           <Route path="categories" element={<Categories />} />
           <Route path="bundles" element={<OwnerOnly><Bundles /></OwnerOnly>} />

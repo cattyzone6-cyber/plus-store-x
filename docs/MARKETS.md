@@ -112,3 +112,16 @@ Turn it on in the admin panel → Settings → Markets.
   (migration `20261214000002_bybit_uid.sql` allows the `bybit_uid` method).
 - Telegram file ids belong to one bot: a ShamCash proof sent to the Syria bot is read with the Syria token
   (`deposits.market`).
+
+## "My store" page (admin → /easy)
+
+One simple page per market for the everyday edits: sections, products, packs, prices, on/off, and a
+customer view (the market's site in a frame). It uses `/api/admin/quick*` (owner only).
+
+- A price typed there is the market's set price (`market_prices[slug].price`); in Global it is the
+  pack's own fixed price (`pricing_mode: manual`).
+- "Remove from this store" un-lists (own catalog) or hides the pack in that market only.
+- A new product or a pack added from the list that was off everywhere is sold only in that market:
+  it is hidden in the other markets that sell everything by default.
+- The admin menu has a "short menu" switch (per browser) that keeps only the everyday pages.
+- A market's own site never asks a new customer for a region and links to that market's bot.

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Hand, LifeBuoy, Wallet, Sparkles } from 'lucide-react';
+import { AlertTriangle, Hand, LifeBuoy, Wallet, Sparkles, Store, ChevronRight } from 'lucide-react';
 import { useApi, useIsOwner } from '../lib/hooks';
 import { useTx } from '../lib/i18n';
 import { usd, num, ago, label } from '../lib/format';
@@ -64,6 +64,16 @@ export default function Dashboard() {
         title={tx('Dashboard', 'لوحة التحكم')}
         sub={tx(`${num(ov.users_total)} customers · ${usd(ov.wallet_liability)} in wallets`, `${num(ov.users_total)} زبون · ${usd(ov.wallet_liability)} في المحافظ`)}
       />
+      {owner && (
+        <Link to="/easy" className="card mb-4 flex items-center gap-3 p-4 transition hover:border-gold/40">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gold/10 text-gold"><Store className="h-5 w-5" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">{tx('My store', 'متجري')}</span>
+            <span className="block text-sm text-ink-400">{tx('Products, prices, sections and a customer view, on one page.', 'المنتجات والأسعار والأقسام ومعاينة كزبون، بصفحة وحدة.')}</span>
+          </span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-ink-400 rtl:rotate-180" />
+        </Link>
+      )}
       <Tabs value={period} onChange={setPeriod} tabs={[{ value: 'today', label: tx('Today', 'اليوم') }, { value: 'week', label: tx('7 days', '7 أيام') }, { value: 'month', label: tx('30 days', '30 يوماً') }]} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

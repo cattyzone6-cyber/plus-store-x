@@ -1,5 +1,5 @@
 import type { Env } from '../env';
-import type { ProductRow, UserRow } from '../types';
+import type { MarketPrice, ProductRow, UserRow } from '../types';
 import type { AppSettings, MarketConfig } from './settings';
 import { getSecret, getSettings, peekSettings } from './settings';
 import { applyRounding, fmtMoney, round2, type DisplayCurrency } from './money';
@@ -118,6 +118,38 @@ export function hiddenInMarket(product: Pick<ProductRow, 'market_prices'>, m: Ma
   const mp = marketPriceOf(product, m.slug);
   if (mp?.hidden) return true;
   return !!m.own_catalog && !mp?.listed;
+}
+
+type MarketPrices = Record<string, MarketPrice>;
+
+function tidy(next: MarketPrices, slug: string, cur: MarketPrice): MarketPrices {
+  if (Object.keys(cur).length) next[slug] = cur;
+  else delete next[slug];
+  return next;
+}
+
+/** market_prices with a set price in this market (null or 0 = back to the market markup). */
+export function withMarketPrice(mp: MarketPrices | null | undefined, slug: string, price: number | null): MarketPrices {
+  const next = { ...(mp ?? {}) };
+  const cur = { ...(next[slug] ?? {}) };
+  if (price != null && isFinite(price) && price > 0) cur.price = round2(price);
+  else delete cur.price;
+  return tidy(next, slug, cur);
+}
+
+/** market_prices with the product sold (or not) in market m: listed in a market with its own catalog, else not hidden. */
+export function withSoldIn(mp: MarketPrices | null | undefined, m: Pick<MarketConfig, 'slug' | 'own_catalog'>, on: boolean): MarketPrices {
+  const next = { ...(mp ?? {}) };
+  const cur = { ...(next[m.slug] ?? {}) };
+  if (on) {
+    delete cur.hidden;
+    if (m.own_catalog) cur.listed = true;
+  } else if (m.own_catalog) {
+    delete cur.listed;
+  } else {
+    cur.hidden = true;
+  }
+  return tidy(next, m.slug, cur);
 }
 
 /**
