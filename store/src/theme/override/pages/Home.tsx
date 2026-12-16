@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, MessageCircle } from 'lucide-react'
 import { api, type CatalogData } from '@base/lib/api';
 import { useBoot } from '@base/lib/boot';
 import { Cover, ErrorBox, GridSkeleton } from '@base/components/ui';
+import { AddCard, EditPen, EditTools, useEditor } from '@base/lib/edit';
 import { BrandName, useTx } from '../components/Layout';
 import { TileGrid } from '../components/Tiles';
 
@@ -23,6 +24,7 @@ function SectionTitle({ eyebrow, title, action }: { eyebrow: string; title: stri
 export function Home() {
   const { boot, t, lang } = useBoot();
   const tx = useTx();
+  const ed = useEditor();
   const Arrow = lang === 'ar' ? ArrowLeft : ArrowRight;
   const q = useQuery({
     queryKey: ['catalog', lang, boot.market.slug, boot.user?.id ?? 0],
@@ -41,6 +43,7 @@ export function Home() {
         <h1 className="mt-2 text-[2.6rem] leading-none text-white sm:text-6xl"><BrandName /></h1>
         {boot.brand.tagline && <p className="mt-3 text-xl font-bold text-white/90 sm:text-2xl">{boot.brand.tagline}</p>}
         {boot.hero.subtitle && <p className="mx-auto mt-4 max-w-xl whitespace-pre-line text-[14.5px] leading-relaxed text-white/65">{boot.hero.subtitle}</p>}
+        {ed && <EditPen className="mt-4" label={tx('Edit these words', 'تعديل النصوص')} onClick={() => ed.open({ type: 'hero' })} />}
         <div className="mx-auto mt-7 grid max-w-md gap-3">
           <Link to="/search" className="btn-primary h-14 rounded-2xl text-[15px]">{tx('Browse subscriptions', 'تصفح الاشتراكات')} <Arrow size={18} /></Link>
           {boot.brand.support && (
@@ -60,14 +63,15 @@ export function Home() {
       {d && (
         <>
           {/* sections */}
-          {d.categories.length > 0 && (
+          {(d.categories.length > 0 || ed) && (
             <section>
               <SectionTitle eyebrow="SECTIONS" title={tx('Sections', 'الأقسام')}
                 action={<span className="text-[12.5px] text-white/50">{tx(`${total} products`, `${total} منتج`)}</span>} />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {d.categories.map((c, i) => (
                   <Link key={c.id} to={`/c/${c.id}`} style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}
-                    className="anim-up card-surface flex flex-col rounded-3xl p-4 transition hover:-translate-y-0.5">
+                    className="anim-up press card-surface relative flex flex-col rounded-3xl p-4 transition hover:-translate-y-0.5">
+                    {ed && <EditTools onEdit={() => ed.open({ type: 'section', id: c.id })} onDelete={() => ed.open({ type: 'removeSection', id: c.id, name: c.name })} />}
                     <span className="grid h-11 w-11 place-items-center overflow-hidden rounded-xl border border-accent/30 bg-accent/[.08]">
                       <Cover image={c.image} name={c.name} size="sm" letter />
                     </span>
@@ -75,15 +79,16 @@ export function Home() {
                     <span className="mt-1 text-[11.5px] text-white/50">{t('items_count', { n: c.count })}</span>
                   </Link>
                 ))}
+                {ed && <AddCard label={tx('New section', 'قسم جديد')} onClick={() => ed.open({ type: 'newSection' })} />}
               </div>
             </section>
           )}
 
-          {d.featured.length > 0 && (
+          {(d.featured.length > 0 || ed) && (
             <section>
               <SectionTitle eyebrow="FEATURED" title={tx('Most popular', 'الأكثر رواجاً')}
                 action={<Link to="/search" className="inline-flex shrink-0 items-center gap-1 text-[13px] font-bold text-accent hover:opacity-80">{t('see_all')} <Arrow size={15} /></Link>} />
-              <TileGrid tiles={d.featured.slice(0, 9)} />
+              <TileGrid tiles={d.featured.slice(0, 9)} add={{}} />
             </section>
           )}
 
@@ -97,19 +102,21 @@ export function Home() {
             </section>
           )}
 
-          {d.faq.length > 0 && (
+          {(d.faq.length > 0 || ed) && (
             <section className="mx-auto max-w-3xl">
               <SectionTitle eyebrow="FAQ" title={t('faq_title')} />
               <div className="space-y-2">
-                {d.faq.map((f) => (
-                  <details key={f.q} className="card-surface group rounded-2xl px-5">
-                    <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 py-3 text-[15px] font-bold text-white [&::-webkit-details-marker]:hidden">
+                {d.faq.map((f, i) => (
+                  <details key={f.q} className="card-surface group relative rounded-2xl px-5">
+                    {ed && <EditTools className="!top-2.5" onEdit={() => ed.open({ type: 'faq', index: i })} onDelete={() => ed.open({ type: 'removeFaq', index: i, q: f.q })} />}
+                    <summary className={`flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 py-3 text-[15px] font-bold text-white [&::-webkit-details-marker]:hidden ${ed ? 'pe-20' : ''}`}>
                       {f.q}
                       <ChevronDown className="h-5 w-5 shrink-0 text-accent transition group-open:rotate-180" />
                     </summary>
                     <p className="whitespace-pre-line pb-4 text-[14px] leading-relaxed text-white/65">{f.a}</p>
                   </details>
                 ))}
+                {ed && <AddCard className="!min-h-[88px] w-full" label={tx('New question', 'سؤال جديد')} onClick={() => ed.open({ type: 'faq' })} />}
               </div>
             </section>
           )}

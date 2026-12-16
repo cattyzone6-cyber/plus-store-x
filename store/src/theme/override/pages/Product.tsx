@@ -12,6 +12,7 @@ import { BackLink } from '@base/pages/Category';
 import { BuyPanel, ProductSkeleton } from '@base/pages/Product';
 import { useTx } from '../components/Layout';
 import { BrandBox } from '../components/Tiles';
+import { ProductEditButtons } from '@base/lib/edit';
 
 export function GroupPage() {
   const { id = '' } = useParams();
@@ -23,7 +24,7 @@ export function GroupPage() {
   if (q.isLoading) return <ProductSkeleton />;
   if (q.error || !q.data) return <ErrorBox error={q.error} retry={() => void q.refetch()} />;
   const { group, category } = q.data;
-  return <ProductView title={group.name} description={group.description} image={group.image} emoji={group.emoji} packs={group.packs} category={category} />;
+  return <ProductView title={group.name} description={group.description} image={group.image} emoji={group.emoji} packs={group.packs} category={category} edit={{ kind: 'group', id: group.id }} />;
 }
 
 export function ProductPage() {
@@ -36,7 +37,7 @@ export function ProductPage() {
   if (q.isLoading) return <ProductSkeleton />;
   if (q.error || !q.data) return <ErrorBox error={q.error} retry={() => void q.refetch()} />;
   const { product, category } = q.data;
-  return <ProductView title={product.name} description="" image={product.image} emoji={product.emoji} packs={[product]} category={category} />;
+  return <ProductView title={product.name} description="" image={product.image} emoji={product.emoji} packs={[product]} category={category} edit={{ kind: 'pack', id: product.id }} />;
 }
 
 /** Description lines starting with "-" or "•" show as his gold-check feature list. */
@@ -46,8 +47,9 @@ function splitText(text: string) {
   return { intro: lines.filter((l) => !isItem(l)).join('\n'), features: lines.filter(isItem).map((l) => l.replace(/^[-•*✓✔]\s*/, '')) };
 }
 
-function ProductView({ title, description, image, emoji, packs, category }: {
+function ProductView({ title, description, image, emoji, packs, category, edit }: {
   title: string; description: string; image: string | null; emoji: string | null; packs: Pack[]; category: Category | null;
+  edit: { kind: 'group' | 'pack'; id: string };
 }) {
   const { t, lang } = useBoot();
   const tx = useTx();
@@ -71,6 +73,7 @@ function ProductView({ title, description, image, emoji, packs, category }: {
           <div className="min-w-0 flex-1">
             {category && <p className="text-[11px] font-bold tracking-[0.12em] text-accent/75">{category.name}</p>}
             <h1 className="font-en mt-1 text-2xl font-black leading-tight text-white md:text-3xl">{title}</h1>
+            <ProductEditButtons kind={edit.kind} id={edit.id} name={title} className="mt-2.5" />
           </div>
         </div>
         {intro && <p className="relative mt-4 whitespace-pre-line text-[14px] leading-relaxed text-white/70">{intro}</p>}
