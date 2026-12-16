@@ -158,8 +158,13 @@ export function Cover({ image, name, size = 'md', className = '', letter = false
   letter?: boolean;
 }) {
   const [broken, setBroken] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   if (image && !broken) {
-    return <img src={image} alt={name} loading="lazy" decoding="async" onError={() => setBroken(true)} className={`h-full w-full object-cover ${className}`} />;
+    return (
+      <img src={image} alt={name} loading="lazy" decoding="async" onError={() => setBroken(true)}
+        ref={(el) => { if (el?.complete && el.naturalWidth && !loaded) setLoaded(true); }}
+        onLoad={() => setLoaded(true)} className={`fade-img h-full w-full object-cover ${loaded ? 'is-in' : ''} ${className}`} />
+    );
   }
   return <NameArtTile name={name} size={size} className={`${letter ? 'name-art-letter ' : ''}${className}`} />;
 }

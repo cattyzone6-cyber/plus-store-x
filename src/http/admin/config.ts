@@ -14,7 +14,7 @@ import { testGatewayKeys } from '../../payments/test';
 import { setupBotCommands } from '../../bot/commands';
 import { clearAuthCache } from './auth';
 import { streamTelegramFile } from './orders';
-import { body, check, fail, log, paging, requireOwner, type AdminEnv } from './util';
+import { body, check, fail, log, paging, requireOwner, type AdminContext, type AdminEnv } from './util';
 import { cleanPermissions } from '../../lib/permissions';
 
 export const configRoutes = new Hono<AdminEnv>();
@@ -197,7 +197,8 @@ export async function emojiPreview(env: AdminEnv['Bindings'], customEmojiId: str
 const BUCKET = 'public-assets';
 let bucketReady = false;
 
-configRoutes.post('/upload', async (c) => {
+/** One picture into the public bucket; also used by "My store" and live editing (quick.ts). */
+export async function uploadImage(c: AdminContext) {
   const form = await c.req.formData().catch(() => null);
   const file = form?.get('file');
   if (!file || typeof file === 'string') fail(422, 'file is required');
@@ -217,7 +218,8 @@ configRoutes.post('/upload', async (c) => {
   const { data } = storage.from(BUCKET).getPublicUrl(path);
   await log(c, 'upload', 'storage', path);
   return c.json({ ok: true, url: data.publicUrl });
-});
+}
+configRoutes.post('/upload', uploadImage);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Admin accounts

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, Eye, EyeOff, ExternalLink, ImagePlus, Pencil, Plus, RotateCw, Search, Smartphone, Trash2, X, Zap, Hand, FolderPlus, ListPlus } from 'lucide-react';
 import { api, uploadImage } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
+import { useLiveEdit } from '../lib/liveEdit';
 import { useT } from '../lib/i18n';
 import { usd } from '../lib/format';
 import { Badge, Button, Dialog, ErrorBox, Input, Loading, NumberInput, Select, Spinner, Switch, cx, useToast } from '../components/ui';
@@ -467,6 +468,7 @@ export default function Quick() {
   const [preview, setPreview] = useState(false);
   const [search, setSearch] = useState('');
   const wide = useWide();
+  const live = useLiveEdit();
 
   // first visit: open the first store that sells only its own list (e.g. Syria), else the main one
   useEffect(() => {
@@ -516,6 +518,18 @@ export default function Quick() {
           <h1 className="text-xl font-semibold">{tx('My store', 'متجري')}</h1>
           <p className="mt-0.5 text-sm text-ink-400">{tx('Tap a name to rename it, type a price and it saves. Changes reach customers right away.', 'اضغط على أي اسم لتعدّله، واكتب السعر وبيتحفظ لحاله. التغيير بيوصل للزبائن فوراً.')}</p>
         </div>
+
+        {/* the simplest way: edit right on the store's own page */}
+        {d.market.url && (
+          <div className="card mb-4 flex flex-col gap-3 border-gold/40 bg-gradient-to-br from-gold/[.12] to-transparent p-4 sm:flex-row sm:items-center">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gold text-black"><Pencil className="h-5 w-5" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">{tx('Edit right on your store', 'عدّل مباشرة على متجرك')}</span>
+              <span className="block text-sm text-ink-300">{tx('Opens your site with a pencil, + and bin on everything. Only you see them.', 'بيفتح موقعك وعلى كل شي قلم و + وسلة. انت بس بتشوفهن.')}</span>
+            </span>
+            <Button variant="primary" loading={live.busy} onClick={() => void live.open(slug)}><ExternalLink className="h-4 w-4" /> {tx('Open in edit mode', 'افتح وضع التعديل')}</Button>
+          </div>
+        )}
 
         {d.markets.length > 1 && (
           <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl border border-ink-700 bg-ink-900 p-1">

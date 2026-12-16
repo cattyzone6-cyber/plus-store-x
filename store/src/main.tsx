@@ -6,6 +6,7 @@ import { ApiError } from './lib/api';
 import { BootProvider } from './lib/boot';
 import { App } from './App';
 import { ToastProvider } from './components/ui';
+import { EditorProvider } from './lib/edit';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -35,7 +36,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <BrowserRouter>
         <BootProvider fallback={(_e, retry) => <BootFailed retry={retry} />}>
           <ToastProvider>
-            <App />
+            <EditorProvider>
+              <App />
+            </EditorProvider>
           </ToastProvider>
         </BootProvider>
       </BrowserRouter>

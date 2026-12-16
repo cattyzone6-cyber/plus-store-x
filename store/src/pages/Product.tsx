@@ -9,6 +9,7 @@ import { useBoot } from '../lib/boot';
 import { qtyDiscount } from '../lib/money';
 import { Cover, ErrorBox, Notice, Sheet, Skeleton, Spinner, errorText } from '../components/ui';
 import { BackLink } from './Category';
+import { ProductEditButtons } from '../lib/edit';
 
 export function ProductSkeleton() {
   return (
@@ -34,7 +35,7 @@ export function GroupPage() {
   if (q.isLoading) return <ProductSkeleton />;
   if (q.error || !q.data) return <ErrorBox error={q.error} retry={() => void q.refetch()} />;
   const { group, category } = q.data;
-  return <ProductView title={group.name} description={group.description} image={group.image} emoji={group.emoji} packs={group.packs} category={category} />;
+  return <ProductView title={group.name} description={group.description} image={group.image} emoji={group.emoji} packs={group.packs} category={category} edit={{ kind: 'group', id: group.id }} />;
 }
 
 export function ProductPage() {
@@ -47,11 +48,12 @@ export function ProductPage() {
   if (q.isLoading) return <ProductSkeleton />;
   if (q.error || !q.data) return <ErrorBox error={q.error} retry={() => void q.refetch()} />;
   const { product, category } = q.data;
-  return <ProductView title={product.name} description="" image={product.image} emoji={product.emoji} packs={[product]} category={category} />;
+  return <ProductView title={product.name} description="" image={product.image} emoji={product.emoji} packs={[product]} category={category} edit={{ kind: 'pack', id: product.id }} />;
 }
 
-function ProductView({ title, description, image, emoji, packs, category }: {
+function ProductView({ title, description, image, emoji, packs, category, edit }: {
   title: string; description: string; image: string | null; emoji: string | null; packs: Pack[]; category: Category | null;
+  edit: { kind: 'group' | 'pack'; id: string };
 }) {
   const { t, lang } = useBoot();
   const firstLive = packs.find((p) => !p.sold_out) ?? packs[0];
@@ -74,6 +76,7 @@ function ProductView({ title, description, image, emoji, packs, category }: {
         {/* choose + buy */}
         <div className="min-w-0">
           <h1 className="text-[2rem] font-bold leading-[1.05] sm:text-5xl">{title}</h1>
+          <ProductEditButtons kind={edit.kind} id={edit.id} name={title} className="mt-3" />
           {sel && (
             <div className="mt-3 flex flex-wrap gap-2">
               <span className="chip border border-line text-ink">{sel.manual ? <Clock className="h-3.5 w-3.5 text-accent" /> : <Zap className="h-3.5 w-3.5 text-accent" />} {deliveryLabel(t, lang, sel)}</span>
