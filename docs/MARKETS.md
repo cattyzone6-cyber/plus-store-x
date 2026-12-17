@@ -159,3 +159,10 @@ before. "Add" (`POST /quick/supplier/add`) imports the item if needed (a pack wi
 its source) and puts it on sale in that store only. A store other than the main one needs a set
 price; it never goes below cost + the minimum margin (the grey number). A pack whose supplier no
 longer sells it shows "The supplier no longer sells this" instead of "By hand".
+
+### Pictures: use one again
+
+Every picture field (the admin's image fields, My store, the site's editor) can pick from the
+pictures the store already has: uploads in the public bucket (newest first), and the pictures of
+products, sections and supplier items, searchable by product name (`GET /api/admin/images`,
+`/quick/images`). Picking one reuses its address; nothing is copied.

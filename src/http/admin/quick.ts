@@ -9,7 +9,7 @@ import { priceProduct } from '../../services/pricing';
 import { SYNCABLE_FIELDS } from '../../services/sync-fields';
 import { marketSiteUrl } from '../../web/hosts';
 import { signEdit } from '../../web/editToken';
-import { uploadImage } from './config';
+import { imageLibrary, uploadImage } from './config';
 import { body, check, fail, likePattern, log, requireOwner, type AdminEnv } from './util';
 
 // "My store" (admin → /easy): one simple page to edit a store's sections, products, packs and
@@ -368,6 +368,7 @@ quickRoutes.patch('/quick/site', async (c) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 quickRoutes.post('/quick/upload', uploadImage);
+quickRoutes.get('/quick/images', imageLibrary);
 
 quickRoutes.post('/quick/edit-link', async (c) => {
   const b = await body(c, z.object({ market: slug }));

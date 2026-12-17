@@ -6,7 +6,7 @@ import { useAction, useApi } from '../lib/hooks';
 import { useLiveEdit } from '../lib/liveEdit';
 import { useT } from '../lib/i18n';
 import { usd } from '../lib/format';
-import { Badge, Button, Dialog, ErrorBox, Input, Loading, NumberInput, Select, Spinner, Switch, cx, useToast } from '../components/ui';
+import { Badge, Button, Dialog, ErrorBox, ImageLibrary, Input, Loading, NumberInput, Select, Spinner, Switch, cx, useToast } from '../components/ui';
 
 // "My store": the everyday edits on one page, for one store (market) at a time:
 // sections, products, packs, prices, on/off, and a live look at the store as a customer sees it.
@@ -167,26 +167,17 @@ function AddPack({ groupId, market, onDone }: { groupId: string; market: string;
 
 function ImageButton({ url, emoji, onPick }: { url: string | null; emoji?: string | null; onPick: (url: string) => Promise<unknown> }) {
   const { tx } = useNames();
-  const toast = useToast();
-  const ref = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => ref.current?.click()} title={tx('Change picture', 'تغيير الصورة')}
+      <button type="button" onClick={() => setOpen(true)} title={tx('Change picture', 'تغيير الصورة')}
         className="group relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-ink-700 bg-ink-800 text-2xl">
         {url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <span>{emoji || '📦'}</span>}
-        <span className="absolute inset-0 grid place-items-center bg-black/55 opacity-0 transition group-hover:opacity-100">
-          {busy ? <Spinner className="h-4 w-4" /> : <ImagePlus className="h-4 w-4 text-white" />}
-        </span>
+        <span className="absolute inset-0 grid place-items-center bg-black/55 opacity-0 transition group-hover:opacity-100"><ImagePlus className="h-4 w-4 text-white" /></span>
         {busy && <span className="absolute inset-0 grid place-items-center bg-black/55"><Spinner className="h-4 w-4" /></span>}
       </button>
-      <input ref={ref} type="file" accept="image/*" className="hidden" onChange={async (e) => {
-        const f = e.target.files?.[0];
-        e.target.value = '';
-        if (!f) return;
-        setBusy(true);
-        try { await onPick(await uploadImage(f)); } catch (err) { toast((err as Error).message, 'err'); } finally { setBusy(false); }
-      }} />
+      <ImageLibrary path="/quick/images" open={open} onClose={() => setOpen(false)} onPick={(u) => { setBusy(true); void onPick(u).finally(() => setBusy(false)); }} />
     </>
   );
 }
@@ -274,10 +265,8 @@ function NewProduct({ data, market, onClose }: { data: QData; market: string; on
   const [name, setName] = useState('');
   const [cat, setCat] = useState<string>(data.categories[0]?.id ?? '');
   const [image, setImage] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [lib, setLib] = useState(false);
   const [packs, setPacks] = useState<{ name: string; price: number | null }[]>([{ name: '', price: null }]);
-  const toast = useToast();
-  const ref = useRef<HTMLInputElement>(null);
   const single = packs.length === 1;
   const ready = name.trim() && packs.every((p) => p.price && p.price > 0 && (single || p.name.trim()));
   const save = async () => {
@@ -294,16 +283,10 @@ function NewProduct({ data, market, onClose }: { data: QData; market: string; on
       footer={<><Button variant="ghost" onClick={onClose}>{tx('Cancel', 'إلغاء')}</Button><Button variant="primary" disabled={!ready} loading={busy === 'save'} onClick={() => void save()}><Check className="h-4 w-4" /> {tx('Add product', 'أضف المنتج')}</Button></>}>
       <div className="space-y-4">
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => ref.current?.click()} className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-dashed border-ink-600 bg-ink-800 text-ink-400 hover:border-gold hover:text-gold">
-            {uploading ? <Spinner className="h-4 w-4" /> : image ? <img src={image} alt="" className="h-full w-full object-cover" /> : <ImagePlus className="h-5 w-5" />}
+          <button type="button" onClick={() => setLib(true)} title={tx('Picture', 'الصورة')} className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-dashed border-ink-600 bg-ink-800 text-ink-400 hover:border-gold hover:text-gold">
+            {image ? <img src={image} alt="" className="h-full w-full object-cover" /> : <ImagePlus className="h-5 w-5" />}
           </button>
-          <input ref={ref} type="file" accept="image/*" className="hidden" onChange={async (e) => {
-            const f = e.target.files?.[0];
-            e.target.value = '';
-            if (!f) return;
-            setUploading(true);
-            try { setImage(await uploadImage(f)); } catch (err) { toast((err as Error).message, 'err'); } finally { setUploading(false); }
-          }} />
+          <ImageLibrary path="/quick/images" open={lib} onClose={() => setLib(false)} onPick={setImage} />
           <label className="min-w-0 flex-1">
             <span className="mb-1 block text-xs text-ink-400">{tx('Product name', 'اسم المنتج')}</span>
             <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tx('e.g. Netflix Premium', 'مثلاً نتفليكس بريميوم')} />

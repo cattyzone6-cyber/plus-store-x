@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, ImagePlus, Loader2, PackagePlus, Pencil, Plus, Search, Trash2, Truck, X } from 'lucide-react';
+import { Eye, ImagePlus, Images, Loader2, PackagePlus, Pencil, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import { ApiError, type Boot, type CatalogData } from '../lib/api';
 import { useBoot } from '../lib/boot';
 import { editApi, useEditSession, type EditAction } from '../lib/edit';
@@ -93,12 +93,52 @@ function SaveRow({ busy, onSave, onCancel, label, error }: { busy: boolean; onSa
   );
 }
 
-/** The product picture with a "change" button (uploads right away). */
+interface LibImage { url: string; name: string; used: number; from: 'upload' | 'store' | 'supplier' }
+
+/** Every picture the store already has (uploads, products, sections, supplier items), to use again. */
+function ImageLibraryGrid({ onPick }: { onPick: (url: string) => void }) {
+  const tx = useTx();
+  const [q, setQ] = useState('');
+  const term = useDebounced(q.trim(), 250);
+  const lib = useQuery({
+    queryKey: ['edit', 'images', term],
+    queryFn: () => editApi<{ items: LibImage[] }>(`/quick/images?q=${encodeURIComponent(term)}`),
+    placeholderData: (prev) => prev,
+    staleTime: 60_000,
+  });
+  const items = lib.data?.items ?? [];
+  return (
+    <div className="animate-fade-in rounded-2xl border border-line bg-surface-2/50 p-2.5">
+      <div className="relative mb-2.5">
+        <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+        <input className="field !py-2.5 ps-9 text-sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('Search by product name', 'ابحث باسم المنتج')} />
+        {lib.isFetching && <Loader2 className="absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-accent" />}
+      </div>
+      {lib.error && !items.length ? <p className="text-sm text-red-400">{errText(lib.error, tx)}</p> : !lib.data ? <Loading /> : (
+        <div className={`grid max-h-[46vh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4 ${lib.isFetching ? 'opacity-60' : ''}`}>
+          {items.map((it, i) => (
+            <button key={it.url} type="button" title={it.name} onClick={() => onPick(it.url)} style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}
+              className="anim-list press group overflow-hidden rounded-xl border border-line bg-bg text-start transition hover:border-accent">
+              <span className="block aspect-square overflow-hidden">
+                <img src={it.url} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+              </span>
+              <span className="block truncate px-1.5 py-1 text-[10.5px] text-muted">{it.name || (it.from === 'upload' ? tx('Uploaded', 'مرفوعة') : '—')}</span>
+            </button>
+          ))}
+          {!items.length && <p className="col-span-full py-6 text-center text-sm text-muted">{tx('No pictures found.', 'ما في صور.')}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The product picture: upload a new one, or pick one the store already has. */
 function ImagePick({ value, name, onChange }: { value: string | null; name: string; onChange: (url: string | null) => void }) {
   const tx = useTx();
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [lib, setLib] = useState(false);
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true);
@@ -108,6 +148,7 @@ function ImagePick({ value, name, onChange }: { value: string | null; name: stri
       form.append('file', f);
       const r = await editApi<{ url: string }>('/quick/upload', { form });
       onChange(r.url);
+      setLib(false);
     } catch (e) {
       setErr(errText(e, tx));
     } finally {
@@ -116,21 +157,27 @@ function ImagePick({ value, name, onChange }: { value: string | null; name: stri
     }
   };
   return (
-    <div className="flex items-center gap-3">
-      <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-line bg-surface-2">
-        <Cover image={value} name={name || '?'} size="sm" />
-        {busy && <span className="absolute inset-0 grid place-items-center bg-black/50"><Loader2 className="h-5 w-5 animate-spin text-white" /></span>}
-      </span>
-      <div className="min-w-0">
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-outline min-h-[38px] px-3.5 text-[13px]" onClick={() => ref.current?.click()} disabled={busy}>
-            <ImagePlus className="h-4 w-4" /> {value ? tx('Change picture', 'غيّر الصورة') : tx('Add picture', 'ضيف صورة')}
-          </button>
-          {value && <button type="button" className="btn-ghost min-h-[38px] px-2 text-[13px]" onClick={() => onChange(null)}>{tx('Remove', 'شيل')}</button>}
+    <div className="space-y-2.5">
+      <div className="flex items-center gap-3">
+        <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-line bg-surface-2">
+          <Cover key={value ?? ''} image={value} name={name || '?'} size="sm" />
+          {busy && <span className="absolute inset-0 grid place-items-center bg-black/50"><Loader2 className="h-5 w-5 animate-spin text-white" /></span>}
+        </span>
+        <div className="min-w-0">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-outline min-h-[38px] px-3.5 text-[13px]" onClick={() => ref.current?.click()} disabled={busy}>
+              <ImagePlus className="h-4 w-4" /> {value ? tx('Upload new', 'رفع صورة') : tx('Add picture', 'ضيف صورة')}
+            </button>
+            <button type="button" className={`btn-outline min-h-[38px] px-3.5 text-[13px] ${lib ? '!border-accent text-accent' : ''}`} onClick={() => setLib(!lib)}>
+              <Images className="h-4 w-4" /> {tx('Your pictures', 'من الصور الموجودة')}
+            </button>
+            {value && <button type="button" className="btn-ghost min-h-[38px] px-2 text-[13px]" onClick={() => onChange(null)}>{tx('Remove', 'شيل')}</button>}
+          </div>
+          {err && <p className="mt-1 text-xs text-red-400">{err}</p>}
         </div>
-        {err && <p className="mt-1 text-xs text-red-400">{err}</p>}
+        <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
       </div>
-      <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
+      {lib && <ImageLibraryGrid onPick={(u) => { onChange(u); setLib(false); }} />}
     </div>
   );
 }
