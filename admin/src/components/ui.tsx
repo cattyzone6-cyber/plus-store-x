@@ -2,8 +2,9 @@ import {
   createContext, useCallback, useContext, useEffect, useRef, useState,
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react';
-import { ChevronLeft, ChevronRight, Loader2, Lock, Unlock, Upload, X } from 'lucide-react';
-import { uploadImage } from '../lib/api';
+import { ChevronLeft, ChevronRight, Images, Loader2, Lock, Search, Unlock, Upload, X } from 'lucide-react';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { api, uploadImage } from '../lib/api';
 import { useTx } from '../lib/i18n';
 
 export function cx(...c: (string | false | null | undefined)[]): string {
@@ -328,6 +329,7 @@ export function useToast() {
 export function ImageInput({ value, onChange, placeholder }: { value: string | null | undefined; onChange: (url: string | null) => void; placeholder?: string }) {
   const tx = useTx();
   const [busy, setBusy] = useState(false);
+  const [lib, setLib] = useState(false);
   const toast = useToast();
   const ref = useRef<HTMLInputElement>(null);
   return (
@@ -353,8 +355,80 @@ export function ImageInput({ value, onChange, placeholder }: { value: string | n
           }
         }}
       />
+      <Button type="button" onClick={() => setLib(true)} title={tx('Pick from your pictures', 'اختر من الصور الموجودة')}><Images className="h-4 w-4" /></Button>
       <Button type="button" onClick={() => ref.current?.click()} loading={busy} title={tx('Upload', 'رفع')}><Upload className="h-4 w-4" /></Button>
+      <ImageLibrary open={lib} onClose={() => setLib(false)} onPick={onChange} />
     </div>
+  );
+}
+
+interface LibImage { url: string; name: string; used: number; from: 'upload' | 'store' | 'supplier' }
+
+/**
+ * Every picture the store already has (uploads, products, sections, supplier items): pick one to
+ * use it again. `path` is the API that lists them (/images, or /quick/images on "My store").
+ */
+export function ImageLibrary({ open, onClose, onPick, path = '/images' }: { open: boolean; onClose: () => void; onPick: (url: string) => void; path?: string }) {
+  const tx = useTx();
+  const [q, setQ] = useState('');
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setTerm(q.trim()), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  const lib = useQuery({
+    queryKey: [path, 'library', term],
+    queryFn: () => api<{ items: LibImage[] }>(`${path}?q=${encodeURIComponent(term)}`),
+    enabled: open,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
+  const items = lib.data?.items ?? [];
+  const toast = useToast();
+  const file = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  return (
+    <Dialog wide open={open} onClose={onClose} title={tx('Pick a picture', 'اختر صورة')}>
+      <div className="mb-3 flex items-center gap-2">
+        <Button type="button" variant="primary" loading={uploading} onClick={() => file.current?.click()}><Upload className="h-4 w-4" /> {tx('Upload a new one', 'رفع صورة جديدة')}</Button>
+        <span className="text-xs text-ink-400">{tx('or pick one you already have:', 'أو اختر وحدة موجودة:')}</span>
+        <input ref={file} type="file" accept="image/*" className="hidden" onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          setUploading(true);
+          try {
+            onPick(await uploadImage(f));
+            onClose();
+          } catch (err) {
+            toast((err as Error).message, 'err');
+          } finally {
+            setUploading(false);
+          }
+        }} />
+      </div>
+      <div className="relative mb-3">
+        <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('Search by product name, e.g. Netflix', 'ابحث باسم المنتج، مثلاً Netflix')} className="ps-9" />
+        {lib.isFetching && <Spinner className="absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2" />}
+      </div>
+      {lib.error ? <p className="text-sm text-red-400">{(lib.error as Error).message}</p> : !lib.data ? <div className="grid h-40 place-items-center"><Spinner /></div> : (
+        <div className={cx('grid max-h-[60vh] grid-cols-3 gap-2 overflow-y-auto pe-1 sm:grid-cols-5', lib.isFetching && 'opacity-60')}>
+          {items.map((it) => (
+            <button key={it.url} type="button" title={it.name} onClick={() => { onPick(it.url); onClose(); }}
+              className="group overflow-hidden rounded-xl border border-ink-700 bg-ink-800 text-start transition hover:border-gold focus-visible:border-gold">
+              <span className="block aspect-square overflow-hidden bg-black/30">
+                <img src={it.url} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+              </span>
+              <span className="block truncate px-1.5 py-1 text-[10.5px] text-ink-300">
+                {it.name || (it.from === 'upload' ? tx('Uploaded', 'مرفوعة') : '—')}
+              </span>
+            </button>
+          ))}
+          {!items.length && <p className="col-span-full py-8 text-center text-sm text-ink-400">{tx('No pictures found.', 'ما في صور.')}</p>}
+        </div>
+      )}
+    </Dialog>
   );
 }
 

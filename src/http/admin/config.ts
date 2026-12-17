@@ -221,6 +221,49 @@ export async function uploadImage(c: AdminContext) {
 }
 configRoutes.post('/upload', uploadImage);
 
+/**
+ * Every picture the store already has, to use again on another product: uploads in the public
+ * bucket (newest first), then the pictures of products, sections and supplier items, by name.
+ * Also used by "My store" and live editing (quick.ts).
+ */
+export async function imageLibrary(c: AdminContext) {
+  const words = (c.req.query('q') ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const storage = db(c.env).storage.from(BUCKET);
+  const [files, packs, groups, cats, supplier] = await Promise.all([
+    storage.list('uploads', { limit: 1000, sortBy: { column: 'created_at', order: 'desc' } }),
+    db(c.env).from('products').select('name_en,name_ar,image_url').not('image_url', 'is', null),
+    db(c.env).from('product_groups').select('name_en,name_ar,image_url').not('image_url', 'is', null),
+    db(c.env).from('categories').select('name_en,name_ar,image_url').not('image_url', 'is', null),
+    db(c.env).from('provider_products').select('name,image_url').eq('is_removed', false).not('image_url', 'is', null),
+  ]);
+  const map = new Map<string, { url: string; names: string[]; uploaded: string | null; supplier: boolean }>();
+  const add = (url: string | null | undefined, name: string, extra: { uploaded?: string | null; supplier?: boolean } = {}) => {
+    const u = (url ?? '').trim();
+    if (!/^https:\/\//i.test(u)) return;
+    const cur = map.get(u) ?? { url: u, names: [], uploaded: null, supplier: false };
+    if (name && !cur.names.includes(name)) cur.names.push(name);
+    if (extra.uploaded) cur.uploaded = extra.uploaded;
+    if (extra.supplier && !cur.names.length) cur.supplier = true;
+    map.set(u, cur);
+  };
+  for (const f of (files.data ?? []) as { name: string; created_at?: string | null; id?: string | null }[]) {
+    if (!f.id || !/\.(png|jpe?g|webp|gif|svg)$/i.test(f.name)) continue;
+    add(storage.getPublicUrl(`uploads/${f.name}`).data.publicUrl, '', { uploaded: f.created_at ?? '1970' });
+  }
+  for (const r of [...(packs.data ?? []), ...(groups.data ?? []), ...(cats.data ?? [])] as { name_en: string; name_ar: string | null; image_url: string }[]) {
+    add(r.image_url, r.name_ar && r.name_ar !== r.name_en ? `${r.name_en} · ${r.name_ar}` : r.name_en);
+  }
+  for (const r of (supplier.data ?? []) as { name: string; image_url: string }[]) add(r.image_url, r.name, { supplier: true });
+
+  const items = [...map.values()]
+    .filter((x) => !words.length || words.every((w) => x.names.some((n) => n.toLowerCase().includes(w))))
+    .sort((a, b) => (b.uploaded ?? '').localeCompare(a.uploaded ?? '') || Number(a.supplier) - Number(b.supplier) || (a.names[0] ?? '').localeCompare(b.names[0] ?? ''))
+    .slice(0, 300)
+    .map((x) => ({ url: x.url, name: x.names[0] ?? '', used: x.supplier ? 0 : x.names.length, from: x.supplier ? 'supplier' : x.uploaded && !x.names.length ? 'upload' : 'store' }));
+  return c.json({ ok: true, items });
+}
+configRoutes.get('/images', imageLibrary);
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Admin accounts
 // ─────────────────────────────────────────────────────────────────────────────
