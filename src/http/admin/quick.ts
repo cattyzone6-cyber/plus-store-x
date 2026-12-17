@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { CategoryRow, MarketPrice, ProductGroupRow, ProductRow } from '../../types';
+import type { CategoryRow, MarketPrice, ProductGroupRow, ProductRow, ProviderProductRow, ProviderRow } from '../../types';
 import { db } from '../../lib/db';
 import { getSettings, saveSettingsSection, type AppSettings, type MarketConfig } from '../../lib/settings';
 import { DEFAULT_MARKET, getMarket, hiddenInMarket, marketList, marketPriceOf, withMarketPrice, withSoldIn } from '../../lib/markets';
@@ -10,7 +10,7 @@ import { SYNCABLE_FIELDS } from '../../services/sync-fields';
 import { marketSiteUrl } from '../../web/hosts';
 import { signEdit } from '../../web/editToken';
 import { uploadImage } from './config';
-import { body, check, fail, log, requireOwner, type AdminEnv } from './util';
+import { body, check, fail, likePattern, log, requireOwner, type AdminEnv } from './util';
 
 // "My store" (admin → /easy): one simple page to edit a store's sections, products, packs and
 // prices for one market at a time. Everything here is also in the full catalog pages.
@@ -77,6 +77,9 @@ quickRoutes.get('/quick', async (c) => {
         : marketPriceOf(p, m.slug)?.price ?? null;
       const provider = opts.find((o) => o.source.kind === 'provider')?.provider?.name ?? null;
       const stock = opts.some((o) => o.source.kind === 'stock');
+      const manual = p.fulfillment === 'manual' || opts.some((o) => o.source.kind === 'manual');
+      // a supplier pack whose supplier no longer has it (or that lost its link): it cannot be sold
+      const gone = !manual && !stock && !opts.some((o) => o.providerProduct && !o.providerProduct.is_removed);
       return {
         id: p.id,
         group_id: p.group_id,
@@ -86,7 +89,8 @@ quickRoutes.get('/quick', async (c) => {
         image_url: p.image_url,
         is_active: p.is_active,
         here: !hiddenInMarket(p, m),
-        manual: p.fulfillment === 'manual' || (!provider && !stock),
+        manual,
+        gone,
         provider,
         stock,
         cost: pr.referenceCost,
@@ -374,4 +378,116 @@ quickRoutes.post('/quick/edit-link', async (c) => {
   const code = await signEdit(c.env, 'link', { a: c.get('admin').user_id, m: m.slug });
   // in the #fragment: browsers never send it to a server or keep it in referrers
   return c.json({ ok: true, url: `${site}/#edit=${code}` });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Suppliers' catalogs: find anything a supplier sells and put it on sale here
+// ─────────────────────────────────────────────────────────────────────────────
+
+const SUPPLIER_COLUMNS = 'id,provider_id,name,description,image_url,emoji,cost,stock,is_available,is_removed,warranty_days';
+
+/** The lowest price a store may ask for a supplier item: its cost plus the minimum margin. */
+const floorOf = (s: AppSettings, cost: number | null, prov: Pick<ProviderRow, 'import_min_margin_percent'> | undefined) =>
+  cost == null ? null : Math.ceil(cost * (1 + Number(prov?.import_min_margin_percent ?? s.pricing.min_margin_percent ?? 0) / 100) * 100) / 100;
+
+quickRoutes.get('/quick/supplier', async (c) => {
+  const s = await getSettings(c.env);
+  const m = marketOf(s, c.req.query('market') || DEFAULT_MARKET);
+  const words = (c.req.query('q') ?? '').trim().split(/\s+/).filter((w) => w.length > 0).slice(0, 5);
+  let query = db(c.env).from('provider_products').select(SUPPLIER_COLUMNS).eq('is_removed', false);
+  for (const w of words) query = query.ilike('name', likePattern(w));
+  // what can be sold now first
+  const rows = check(await query.order('is_available', { ascending: false }).order('stock', { ascending: false, nullsFirst: false }).order('name').limit(80)) as ProviderProductRow[];
+  const [providers, links] = await Promise.all([
+    db(c.env).from('providers').select('id,name,enabled,import_min_margin_percent'),
+    rows.length ? db(c.env).from('product_sources').select('product_id,provider_product_id').in('provider_product_id', rows.map((r) => r.id)) : Promise.resolve({ data: [], error: null }),
+  ]);
+  const provs = new Map((check(providers) as Pick<ProviderRow, 'id' | 'name' | 'enabled' | 'import_min_margin_percent'>[]).map((p) => [p.id, p]));
+  const linkRows = check(links) as { product_id: string; provider_product_id: string }[];
+  const packs = linkRows.length
+    ? check(await db(c.env).from('products').select('id,is_active,market_prices,fulfillment').in('id', [...new Set(linkRows.map((l) => l.product_id))])) as Pick<ProductRow, 'id' | 'is_active' | 'market_prices' | 'fulfillment'>[]
+    : [];
+  const packOf = new Map(packs.map((p) => [p.id, p]));
+  const items = rows
+    .filter((r) => provs.get(r.provider_id)?.enabled !== false)
+    .map((r) => {
+      const prov = provs.get(r.provider_id);
+      const linked = linkRows.filter((l) => l.provider_product_id === r.id).map((l) => packOf.get(l.product_id)).filter((p): p is NonNullable<typeof p> => !!p);
+      const cost = r.cost == null ? null : Number(r.cost);
+      return {
+        id: r.id,
+        name: r.name,
+        image_url: r.image_url,
+        provider: prov?.name?.trim() ?? '',
+        cost,
+        stock: r.stock == null ? null : Number(r.stock),
+        available: r.is_available && (r.stock == null || Number(r.stock) > 0),
+        warranty_days: r.warranty_days ?? 0,
+        min_price: floorOf(s, cost, prov),
+        /** already on sale in this store */
+        here: linked.some((p) => p.is_active && !hiddenInMarket(p as ProductRow, m)),
+      };
+    });
+  return c.json({ ok: true, items });
+});
+
+quickRoutes.post('/quick/supplier/add', async (c) => {
+  const b = await body(c, z.object({
+    market: slug,
+    provider_product_id: z.string().uuid(),
+    price: price.nullable().optional(),
+    category_id: z.string().uuid().nullable().optional(),
+    name: name.optional(),
+    lang,
+  }));
+  const s = await getSettings(c.env);
+  const m = marketOf(s, b.market);
+  // a store of its own sells at set prices: it needs one (the main store may follow the markup)
+  if (m.slug !== DEFAULT_MARKET && !(b.price && b.price > 0)) fail(422, 'Set a price for this store');
+  const pp = check(await db(c.env).from('provider_products').select(SUPPLIER_COLUMNS).eq('id', b.provider_product_id).maybeSingle()) as ProviderProductRow | null;
+  if (!pp || pp.is_removed) fail(404, 'The supplier no longer sells this');
+
+  // already in the catalog: put that pack on sale here
+  const link = check(await db(c.env).from('product_sources').select('product_id').eq('provider_product_id', pp.id).limit(1)) as { product_id: string }[];
+  let cur = link[0] ? check(await db(c.env).from('products').select('*').eq('id', link[0].product_id).maybeSingle()) as ProductRow | null : null;
+  if (!cur) {
+    const row = {
+      ...(b.name ? fresh(b.lang, b.name) : { name_en: pp.name, name_ar: null }),
+      category_id: b.category_id ?? null,
+      description_en: pp.description,
+      image_url: pp.image_url,
+      warranty_days: pp.warranty_days ?? 0,
+      fulfillment: 'auto' as const,
+      pricing_mode: 'markup' as const,
+      auto_sync_info: true,
+      locked_fields: b.name ? ['name_en'] : [],
+      is_active: false,
+      market_prices: {},
+    };
+    cur = check(await db(c.env).from('products').insert(row).select('*').single()) as ProductRow;
+    try {
+      check(await db(c.env).from('product_sources').insert({ product_id: cur.id, kind: 'provider', provider_product_id: pp.id, priority: 0 }));
+    } catch (e) {
+      await db(c.env).from('products').delete().eq('id', cur.id);
+      throw e;
+    }
+    await log(c, 'catalog.import', 'products', cur.id, { provider_product_id: pp.id, via: 'quick' });
+  }
+
+  const patch: Partial<ProductRow> = { is_active: true };
+  let mp = cur.is_active ? withSoldIn(cur.market_prices, m, true) : onlyIn(s, m, cur.market_prices);
+  if (m.slug !== DEFAULT_MARKET) mp = withMarketPrice(mp, m.slug, b.price ?? null);
+  else if (b.price && b.price > 0) Object.assign(patch, { pricing_mode: 'manual', manual_price: b.price });
+  patch.market_prices = mp;
+  if (!cur.category_id && b.category_id && !cur.group_id) patch.category_id = b.category_id;
+  const row = check(await db(c.env).from('products').update(patch).eq('id', cur.id).select('*').single()) as ProductRow;
+  if (row.group_id) {
+    const g = check(await db(c.env).from('product_groups').select('id,category_id,is_active').eq('id', row.group_id).maybeSingle()) as Pick<ProductGroupRow, 'id' | 'category_id' | 'is_active'> | null;
+    if (g && (!g.is_active || (!g.category_id && b.category_id))) {
+      check(await db(c.env).from('product_groups').update({ is_active: true, ...(!g.category_id && b.category_id ? { category_id: b.category_id } : {}) }).eq('id', g.id));
+    }
+  }
+  await log(c, 'product.update', 'product', row.id, { market: m.slug, here: true, price: b.price ?? null, via: 'quick' });
+  const prov = check(await db(c.env).from('providers').select('import_min_margin_percent').eq('id', pp.provider_id).maybeSingle()) as Pick<ProviderRow, 'import_min_margin_percent'> | null;
+  return c.json({ ok: true, product: row, min_price: floorOf(s, pp.cost == null ? null : Number(pp.cost), prov ?? undefined) });
 });
