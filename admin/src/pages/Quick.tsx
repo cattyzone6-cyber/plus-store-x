@@ -16,7 +16,7 @@ interface QCategory { id: string; name_en: string; name_ar: string | null; emoji
 interface QGroup { id: string; category_id: string | null; name_en: string; name_ar: string | null; emoji: string | null; image_url: string | null; is_active: boolean }
 interface QPack {
   id: string; group_id: string | null; category_id: string | null; name_en: string; name_ar: string | null; image_url: string | null;
-  is_active: boolean; here: boolean; manual: boolean; provider: string | null; stock: boolean;
+  is_active: boolean; here: boolean; manual: boolean; gone?: boolean; provider: string | null; stock: boolean;
   cost: number | null; price: number | null; set_price: number | null; available: number | null; sold_out: boolean; paused: boolean;
 }
 interface QData {
@@ -102,6 +102,7 @@ function PriceBox({ value, onSave, placeholder }: { value: number | null; onSave
 
 function Delivery({ p }: { p: QPack }) {
   const { tx } = useNames();
+  if (p.gone) return <Badge tone="red">{tx('The supplier no longer sells this', 'المورد ما عاد يبيعها')}</Badge>;
   if (p.manual) return <Badge><Hand className="me-1 inline h-3 w-3" />{tx('By hand', 'يدوي')}</Badge>;
   return <Badge tone="green"><Zap className="me-1 inline h-3 w-3" />{tx('Automatic', 'تلقائي')}{p.provider ? ` · ${p.provider}` : p.stock ? tx(' · stock', ' · مخزون') : ''}</Badge>;
 }
@@ -360,54 +361,102 @@ function NewSection({ onClose }: { onClose: () => void }) {
   );
 }
 
+interface SupplierItem { id: string; name: string; provider: string; cost: number | null; stock: number | null; available: boolean; min_price: number | null; here: boolean }
+
+/** Add to this store: anything a supplier sells (searched in the suppliers' own catalogs), or one of your own products. */
 function AddFromList({ data, market, onClose }: { data: QData; market: string; onClose: () => void }) {
   const { tx, nm, lang } = useNames();
   const { run, busy } = useAction();
+  const [tab, setTab] = useState<'supplier' | 'own'>('supplier');
   const [q, setQ] = useState('');
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setTerm(q.trim()), 300);
+    return () => clearTimeout(t);
+  }, [q]);
   const [prices, setPrices] = useState<Record<string, number | null>>({});
+  const own = market !== 'global';
+  const sup = useApi<{ items: SupplierItem[] }>(tab === 'supplier' ? `/quick/supplier?market=${encodeURIComponent(market)}&q=${encodeURIComponent(term)}` : null);
   const groupName = new Map(data.groups.map((g) => [g.id, nm(g)]));
-  const list = data.packs
-    .filter((p) => !p.here)
+  // your own (hand-delivered) products this store does not sell yet
+  const mine = data.packs
+    .filter((p) => !p.here && p.manual)
     .filter((p) => {
-      const s = q.trim().toLowerCase();
-      if (!s) return true;
-      return [p.name_en, p.name_ar ?? '', p.group_id ? groupName.get(p.group_id) ?? '' : '', p.provider ?? ''].some((x) => x.toLowerCase().includes(s));
+      const s = term.toLowerCase();
+      return !s || [p.name_en, p.name_ar ?? '', p.group_id ? groupName.get(p.group_id) ?? '' : ''].some((x) => x.toLowerCase().includes(s));
     })
-    .sort((a, b) => Number(a.manual) - Number(b.manual) || Number(a.sold_out) - Number(b.sold_out))
     .slice(0, 60);
-  const add = (p: QPack) => {
+
+  const addSupplier = (p: SupplierItem) => run(p.id, () => api('/quick/supplier/add', { body: { market, lang, provider_product_id: p.id, price: prices[p.id] ?? null } }),
+    { invalidate: [...INVALIDATE, '/quick/supplier'], success: tx('Added to this store', 'انضاف لهالمتجر') });
+  const addMine = (p: QPack) => {
     const price = prices[p.id] ?? p.set_price ?? null;
     return run(p.id, () => api(`/quick/packs/${p.id}`, { method: 'PATCH', body: { market, lang, here: true, ...(price ? { price } : {}) } }), { invalidate: INVALIDATE, success: tx('Added to this store', 'انضاف لهالمتجر') });
   };
+  const priceBox = (id: string, value: number | null, placeholder: string) => (
+    <span className="relative inline-flex w-28 items-center" dir="ltr">
+      <span className="pointer-events-none absolute left-2.5 text-sm text-ink-400">$</span>
+      <NumberInput allowNull value={value} onChange={(v) => setPrices({ ...prices, [id]: v })} min={0} step="0.01" inputMode="decimal" placeholder={placeholder} className="w-full py-1.5 pl-6 text-sm" />
+    </span>
+  );
+
   return (
-    <Dialog wide open onClose={onClose} title={tx('Add from list', 'إضافة من القائمة')}>
-      <p className="mb-3 text-xs leading-relaxed text-ink-400">{tx('Everything in your catalog that this store does not sell yet, including ready accounts from providers (delivered automatically). Set your price and add.', 'كل شي موجود عندك وما بينباع بهالمتجر لسا، ومنها الحسابات الجاهزة من المورّدين (بتتسلّم تلقائي). حط سعرك واضغط أضف.')}</p>
+    <Dialog wide open onClose={onClose} title={tx('Add to this store', 'إضافة لهالمتجر')}>
+      <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-ink-700 bg-ink-900 p-1">
+        {([['supplier', tx('From suppliers', 'من الموردين')], ['own', tx('Your own products', 'من منتجاتك')]] as const).map(([k, label]) => (
+          <button key={k} type="button" onClick={() => setTab(k)} className={cx('min-h-9 rounded-lg text-sm transition', tab === k ? 'bg-gold font-semibold text-black' : 'text-ink-300 hover:bg-ink-800')}>{label}</button>
+        ))}
+      </div>
+      <p className="mb-3 text-xs leading-relaxed text-ink-400">
+        {tab === 'supplier'
+          ? own ? tx('Everything your suppliers sell (ready accounts and more), delivered automatically. Set your fixed price: the grey number is the lowest allowed.', 'كل شي بيبيعه الموردين (حسابات جاهزة وغيرها)، بيتسلّم تلقائي. حط سعرك الثابت: الرقم الرمادي هو أقل سعر مسموح.')
+            : tx('Everything your suppliers sell, delivered automatically. Empty price = your markup.', 'كل شي بيبيعه الموردين، بيتسلّم تلقائي. السعر الفاضي = النسبة.')
+          : tx('Your hand-delivered products that this store does not sell yet.', 'منتجاتك اليدوية اللي ما بتنباع بهالمتجر لسا.')}
+      </p>
       <div className="relative mb-3">
         <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('Search, e.g. Claude, KAST', 'ابحث، مثلاً Claude أو KAST')} className="ps-9" />
+        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('Search, e.g. ChatGPT UPI, KAST', 'ابحث، مثلاً ChatGPT UPI أو KAST')} className="ps-9" />
+        {sup.isFetching && tab === 'supplier' && <Spinner className="absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2" />}
       </div>
-      <div className="divide-y divide-ink-800">
-        {list.map((p) => (
-          <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-            <div className="min-w-0 flex-1 basis-48">
-              <div className="break-words text-sm">{p.group_id && groupName.get(p.group_id) ? <span className="text-ink-400">{groupName.get(p.group_id)} · </span> : null}{nm(p)}</div>
-              <div className="mt-1 flex flex-wrap items-center gap-1">
-                <Delivery p={p} />
-                {p.cost != null && <span className="text-[11px] text-ink-400">{tx('cost', 'التكلفة')} {usd(p.cost)}</span>}
-                {p.available != null && <span className="text-[11px] text-ink-400">· {p.available} {tx('left', 'متوفر')}</span>}
-                {p.sold_out && <Badge tone="red">{tx('sold out now', 'خلصان حالياً')}</Badge>}
+      {tab === 'supplier' ? (
+        <div className={cx('divide-y divide-ink-800 transition-opacity', sup.isFetching && 'opacity-60')}>
+          {sup.error && <ErrorBox error={sup.error} />}
+          {(sup.data?.items ?? []).map((p) => (
+            <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+              <div className="min-w-0 flex-1 basis-48">
+                <div className="break-words text-sm" dir="auto">{p.name}</div>
+                <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-ink-400">
+                  <Badge tone="green"><Zap className="me-1 inline h-3 w-3" />{p.provider}</Badge>
+                  <span>{tx('cost', 'التكلفة')} {usd(p.cost)}</span>
+                  {p.available ? p.stock != null && <span>· {p.stock} {tx('left', 'متوفر')}</span> : <Badge tone="red">{tx('sold out now', 'خلصان حالياً')}</Badge>}
+                </div>
               </div>
+              {p.here ? <Badge tone="gold">✓ {tx('In this store', 'موجود بهالمتجر')}</Badge> : (
+                <>
+                  {priceBox(p.id, prices[p.id] ?? null, p.min_price != null ? String(p.min_price) : '0.00')}
+                  <Button size="sm" variant="primary" loading={busy === p.id} disabled={own && !prices[p.id]} onClick={() => void addSupplier(p)}><Plus className="h-3.5 w-3.5" /> {tx('Add', 'أضف')}</Button>
+                </>
+              )}
             </div>
-            <span className="relative inline-flex w-28 items-center">
-              <span className="pointer-events-none absolute start-2.5 text-sm text-ink-400">$</span>
-              <NumberInput allowNull value={prices[p.id] ?? p.set_price ?? null} onChange={(v) => setPrices({ ...prices, [p.id]: v })} min={0} step="0.01" inputMode="decimal"
-                placeholder={p.price != null ? String(p.price) : '0.00'} className="w-full py-1.5 ps-6 text-sm" dir="ltr" />
-            </span>
-            <Button size="sm" variant="primary" loading={busy === p.id} disabled={p.manual && !(prices[p.id] ?? p.set_price ?? p.price)} onClick={() => void add(p)}><Plus className="h-3.5 w-3.5" /> {tx('Add', 'أضف')}</Button>
-          </div>
-        ))}
-        {!list.length && <div className="py-8 text-center text-sm text-ink-400">{tx('Nothing to add.', 'ما في شي لتضيفه.')}</div>}
-      </div>
+          ))}
+          {sup.data && !sup.data.items.length && <div className="py-8 text-center text-sm text-ink-400">{tx('No supplier sells that.', 'ما في مورد بيبيع هيك.')}</div>}
+          {!sup.data && !sup.error && <div className="py-8 text-center"><Spinner /></div>}
+        </div>
+      ) : (
+        <div className="divide-y divide-ink-800">
+          {mine.map((p) => (
+            <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+              <div className="min-w-0 flex-1 basis-48">
+                <div className="break-words text-sm">{p.group_id && groupName.get(p.group_id) ? <span className="text-ink-400">{groupName.get(p.group_id)} · </span> : null}{nm(p)}</div>
+                <div className="mt-1"><Delivery p={p} /></div>
+              </div>
+              {priceBox(p.id, prices[p.id] ?? p.set_price ?? null, p.price != null ? String(p.price) : '0.00')}
+              <Button size="sm" variant="primary" loading={busy === p.id} disabled={!(prices[p.id] ?? p.set_price ?? p.price)} onClick={() => void addMine(p)}><Plus className="h-3.5 w-3.5" /> {tx('Add', 'أضف')}</Button>
+            </div>
+          ))}
+          {!mine.length && <div className="py-8 text-center text-sm text-ink-400">{tx('Nothing to add.', 'ما في شي لتضيفه.')}</div>}
+        </div>
+      )}
     </Dialog>
   );
 }
@@ -505,7 +554,7 @@ export default function Quick() {
   const actions: ReactNode = (
     <>
       <Button variant="primary" onClick={() => setDialog('product')}><Plus className="h-4 w-4" /> {tx('New product', 'منتج جديد')}</Button>
-      <Button onClick={() => setDialog('list')}><ListPlus className="h-4 w-4" /> {tx('Add from list', 'إضافة من القائمة')}</Button>
+      <Button onClick={() => setDialog('list')}><ListPlus className="h-4 w-4" /> {tx('From suppliers', 'من الموردين')}</Button>
       <Button onClick={() => setDialog('section')}><FolderPlus className="h-4 w-4" /> {tx('New section', 'قسم جديد')}</Button>
       <Button onClick={() => setPreview(!preview)} className={cx(preview && 'border-gold/50 text-gold')}><Smartphone className="h-4 w-4" /> {tx('View as customer', 'شوف كزبون')}</Button>
     </>
@@ -570,7 +619,7 @@ export default function Quick() {
       <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-2 border-t border-ink-700 bg-ink-900/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:hidden">
         <Button variant="primary" onClick={() => setDialog('product')}><Plus className="h-4 w-4" /> {tx('New product', 'منتج جديد')}</Button>
         <Button onClick={() => setPreview(true)}><Smartphone className="h-4 w-4" /> {tx('View as customer', 'شوف كزبون')}</Button>
-        <Button onClick={() => setDialog('list')}><ListPlus className="h-4 w-4" /> {tx('Add from list', 'إضافة من القائمة')}</Button>
+        <Button onClick={() => setDialog('list')}><ListPlus className="h-4 w-4" /> {tx('From suppliers', 'من الموردين')}</Button>
         <Button onClick={() => setDialog('section')}><FolderPlus className="h-4 w-4" /> {tx('New section', 'قسم جديد')}</Button>
       </div>
 

@@ -14,7 +14,7 @@ interface QCat { id: string; name_en: string; name_ar: string | null; emoji: str
 interface QGroup { id: string; category_id: string | null; name_en: string; name_ar: string | null; emoji: string | null; image_url: string | null; is_active: boolean }
 interface QPack {
   id: string; group_id: string | null; category_id: string | null; name_en: string; name_ar: string | null; image_url: string | null;
-  is_active: boolean; here: boolean; manual: boolean; provider: string | null; stock: boolean;
+  is_active: boolean; here: boolean; manual: boolean; gone?: boolean; provider: string | null; stock: boolean;
   cost: number | null; price: number | null; set_price: number | null; available: number | null; sold_out: boolean; paused: boolean;
 }
 interface QData { categories: QCat[]; groups: QGroup[]; packs: QPack[] }
@@ -301,7 +301,8 @@ function ProductSheet({ kind, id, onClose }: { kind: 'group' | 'pack'; id: strin
                   </div>
                   <div className="mt-2 flex items-center gap-2 text-xs text-muted">
                     <span className="inline-flex min-w-0 flex-1 items-center gap-1 truncate">
-                      {p.manual ? <><Pencil className="h-3 w-3" /> {tx('Hand-delivered', 'يدوي')}</>
+                      {p.gone ? <span className="text-red-400">{tx('The supplier no longer sells this', 'المورد ما عاد يبيعها')}</span>
+                        : p.manual ? <><Pencil className="h-3 w-3" /> {tx('Hand-delivered', 'يدوي')}</>
                         : <><Truck className="h-3 w-3" /> {tx('Automatic', 'تلقائي')}{p.provider ? ` · ${p.provider}` : ''} · {tx('cost', 'التكلفة')} {usd(p.cost)}{p.sold_out ? ` · ${tx('sold out', 'نفد')}` : p.available != null ? ` · ${p.available}` : ''}</>}
                       {!p.manual && x.price.trim() === '' && <span className="text-faint"> · {tx('price from the markup', 'السعر من النسبة')}</span>}
                     </span>
@@ -380,9 +381,6 @@ function NewProductSheet({ categoryId, onClose }: { categoryId: string | null; o
   const [rows, setRows] = useState<{ name: string; price: string }[]>([{ name: '', price: '' }]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [find, setFind] = useState('');
-  const [prices, setPrices] = useState<Record<string, string>>({});
-  const [adding, setAdding] = useState<string | null>(null);
   const multi = rows.length > 1;
 
   const create = async () => {
@@ -402,36 +400,6 @@ function NewProductSheet({ categoryId, onClose }: { categoryId: string | null; o
       setErr(errText(e, tx));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const supplier = useMemo(() => {
-    if (!d) return [];
-    const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return d.packs
-      .filter((p) => !p.here && !p.manual && !p.paused)
-      .filter((p) => !words.length || words.every((w) => `${p.name_en} ${p.name_ar ?? ''} ${p.provider ?? ''}`.toLowerCase().includes(w)))
-      // what can be sold now first
-      .sort((a, b) => Number(a.sold_out || a.available === 0) - Number(b.sold_out || b.available === 0))
-      .slice(0, 40);
-  }, [d, find]);
-
-  const addSupplier = async (p: QPack) => {
-    const v = prices[p.id] ?? '';
-    if (!okPrice(v)) return setErr(tx('A price is not a number.', 'في سعر مو رقم.'));
-    setErr('');
-    setAdding(p.id);
-    try {
-      await editApi(`/quick/packs/${p.id}`, { method: 'PATCH', body: { here: true, price: num(v), market, lang } });
-      // a supplier product without a section goes into the one picked here
-      const g = p.group_id ? d?.groups.find((x) => x.id === p.group_id) : null;
-      if (g && !g.category_id && cat) await editApi(`/quick/products/${g.id}`, { method: 'PATCH', body: { category_id: cat, lang } });
-      await refresh();
-      toast(tx('Added to your store', 'انضاف لمتجرك'));
-    } catch (e) {
-      setErr(errText(e, tx));
-    } finally {
-      setAdding(null);
     }
   };
 
@@ -472,34 +440,99 @@ function NewProductSheet({ categoryId, onClose }: { categoryId: string | null; o
           <SaveRow busy={busy} onSave={() => void create()} onCancel={onClose} label={tx('Add product', 'أضف المنتج')} error={err} />
         </div>
       ) : (
-        <div key="supplier" className="animate-fade-in space-y-3">
-          <div className="relative">
-            <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input className="field ps-10" autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder={tx('Search the supplier catalog', 'ابحث بمنتجات المورد')} />
-          </div>
-          <Field label={tx('Into section (when it has none)', 'ينضاف لقسم (إذا ما إلو قسم)')}><SectionSelect value={cat} onChange={setCat} cats={d.categories} /></Field>
-          {err && <p className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-400">{err}</p>}
-          <div className="space-y-2">
-            {supplier.map((p) => (
-              <div key={p.id} className="anim-list rounded-2xl border border-line bg-surface-2/60 p-3">
-                <p className="text-[13.5px] font-semibold leading-snug">{nameOf(p, lang)}</p>
-                <p className="mt-0.5 text-xs text-muted">
-                  {p.provider ?? tx('Stock', 'مخزون')} · {tx('cost', 'التكلفة')} {usd(p.cost)} · {p.sold_out ? tx('sold out', 'نفد') : p.available != null ? tx(`${p.available} in stock`, `متوفر ${p.available}`) : tx('available', 'متوفر')}
-                </p>
+        <SupplierPicker key="supplier" cat={cat} setCat={setCat} cats={d.categories} />
+      )}
+    </Sheet>
+  );
+}
+
+/** Anything a supplier sells, searched in the suppliers' own catalogs; "Add" puts it on sale here. */
+interface SupplierItem { id: string; name: string; image_url: string | null; provider: string; cost: number | null; stock: number | null; available: boolean; min_price: number | null; here: boolean }
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+function SupplierPicker({ cat, setCat, cats }: { cat: string | null; setCat: (v: string | null) => void; cats: QCat[] }) {
+  const { lang } = useBoot();
+  const tx = useTx();
+  const toast = useToast();
+  const { refresh, market } = useStoreData();
+  const qc = useQueryClient();
+  const [find, setFind] = useState('');
+  const term = useDebounced(find.trim(), 300);
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [adding, setAdding] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const own = market !== 'global';
+  const q = useQuery({
+    queryKey: ['edit', 'supplier', market, term],
+    queryFn: () => editApi<{ items: SupplierItem[] }>(`/quick/supplier?market=${encodeURIComponent(market)}&q=${encodeURIComponent(term)}`),
+    placeholderData: (prev) => prev,
+    staleTime: 30_000,
+  });
+
+  const add = async (p: SupplierItem) => {
+    const v = (prices[p.id] ?? '').trim();
+    if (!okPrice(v)) return setErr(tx('A price is not a number.', 'في سعر مو رقم.'));
+    if (own && !v) return setErr(tx(`Write your price for "${p.name}".`, `اكتب سعرك لـ "${p.name}".`));
+    setErr('');
+    setAdding(p.id);
+    try {
+      const r = await editApi<{ min_price: number | null }>('/quick/supplier/add', { body: { market, provider_product_id: p.id, price: num(v), category_id: cat, lang } });
+      await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['edit', 'supplier'] })]);
+      const low = r.min_price != null && num(v) != null && num(v)! < r.min_price;
+      toast(low ? tx(`Added at ${usd(r.min_price)} (the lowest allowed)`, `انضاف بسعر ${usd(r.min_price)} (أقل سعر مسموح)`) : tx('Added to your store', 'انضاف لمتجرك'));
+    } catch (e) {
+      setErr(errText(e, tx));
+    } finally {
+      setAdding(null);
+    }
+  };
+
+  const items = q.data?.items ?? [];
+  return (
+    <div className="animate-fade-in space-y-3">
+      <div className="relative">
+        <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+        <input className="field ps-10" autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder={tx('Search every supplier, e.g. ChatGPT UPI', 'ابحث بكل الموردين، مثلاً ChatGPT UPI')} />
+        {q.isFetching && <Loader2 className="absolute end-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-accent" />}
+      </div>
+      <Field label={tx('Into section', 'بأي قسم')}><SectionSelect value={cat} onChange={setCat} cats={cats} /></Field>
+      {err && <p className="animate-fade-in rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-400">{err}</p>}
+      {q.error && !items.length ? <p className="text-sm text-red-400">{errText(q.error, tx)}</p> : q.isLoading ? <Loading /> : (
+        <div className={`space-y-2 transition-opacity ${q.isFetching ? 'opacity-60' : ''}`}>
+          {items.map((p) => (
+            <div key={p.id} className="anim-list rounded-2xl border border-line bg-surface-2/60 p-3">
+              <p className="break-words text-[13.5px] font-semibold leading-snug" dir="auto">{p.name}</p>
+              <p className="mt-0.5 text-xs text-muted">
+                {p.provider} · {tx('cost', 'التكلفة')} {usd(p.cost)} · {!p.available ? <span className="text-red-400">{tx('sold out now', 'خلصان حالياً')}</span> : p.stock != null ? tx(`${p.stock} in stock`, `متوفر ${p.stock}`) : tx('available', 'متوفر')}
+              </p>
+              {p.here ? (
+                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-accent/10 px-3 py-1 text-xs font-bold text-accent">✓ {tx('In your store', 'موجود بمتجرك')}</p>
+              ) : (
                 <div className="mt-2 flex items-center gap-2">
-                  {priceInput(prices[p.id] ?? '', (v) => setPrices({ ...prices, [p.id]: v }), String(p.price ?? ''), tx('Your price', 'سعرك'))}
-                  <button type="button" disabled={adding === p.id} className="btn-primary min-h-[42px] flex-1 px-4 text-[13.5px]" onClick={() => void addSupplier(p)}>
+                  {priceInput(prices[p.id] ?? '', (v) => setPrices({ ...prices, [p.id]: v }), p.min_price != null ? String(p.min_price) : '0', tx('Your price', 'سعرك'))}
+                  <button type="button" disabled={adding === p.id} className="btn-primary min-h-[42px] flex-1 px-4 text-[13.5px]" onClick={() => void add(p)}>
                     {adding === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} {tx('Add', 'أضف')}
                   </button>
                 </div>
-              </div>
-            ))}
-            {!supplier.length && <p className="py-6 text-center text-sm text-muted">{tx('Nothing found.', 'ما في نتائج.')}</p>}
-          </div>
-          <p className="text-xs text-muted">{tx('Empty price = the price from your markup.', 'إذا تركت السعر فاضي بيطلع من النسبة.')}</p>
+              )}
+            </div>
+          ))}
+          {!items.length && <p className="py-6 text-center text-sm text-muted">{term ? tx('No supplier sells that.', 'ما في مورد بيبيع هيك.') : tx('Nothing yet.', 'ما في شي.')}</p>}
         </div>
       )}
-    </Sheet>
+      <p className="text-xs text-muted">
+        {own ? tx('Delivered automatically by the supplier, at your fixed price. The grey number is the lowest price allowed (cost + minimum margin).', 'بيتسلّم تلقائي من المورد، بسعرك الثابت. الرقم الرمادي هو أقل سعر مسموح (التكلفة + أقل ربح).')
+          : tx('Empty price = the price from your markup.', 'إذا تركت السعر فاضي بيطلع من النسبة.')}
+      </p>
+    </div>
   );
 }
 

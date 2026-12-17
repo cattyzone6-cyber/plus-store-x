@@ -150,3 +150,12 @@ The owner can edit a store right on its own website: admin → My store → **Op
   the same on every site; a line typed in Arabic leaves a different English line alone.
 - A theme (client branch) shows the tools through `TileEditTools` / `TileEditBar` /
   `AddProductCard` / `ProductEditButtons` and `useEditor()`.
+
+### Adding from a supplier
+
+"From suppliers" (My store and the site's editor) searches the suppliers' own catalogs
+(`GET /quick/supplier`, every word must match, what is in stock first), not only what was imported
+before. "Add" (`POST /quick/supplier/add`) imports the item if needed (a pack with that supplier as
+its source) and puts it on sale in that store only. A store other than the main one needs a set
+price; it never goes below cost + the minimum margin (the grey number). A pack whose supplier no
+longer sells it shows "The supplier no longer sells this" instead of "By hand".
